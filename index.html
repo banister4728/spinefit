@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0b1120" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="description" content="SpineFit — Daily mobility, spine-safe gym strength, and Zone 2 run-walk companion for Pixel 9a." />
+  <title>SpineFit</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
+  <link rel="apple-touch-icon" href="./icon-192.png" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-dot" aria-hidden="true"></div>
+        <div>
+          <h1 class="brand-title">SpineFit</h1>
+          <p class="brand-sub" id="topbarSubtitle">C3–C7 &amp; L4–5 Companion</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button class="icon-btn" id="voiceToggle" title="Toggle voice cues" aria-label="Toggle voice cues">
+          <span id="voiceIcon">🗣️</span>
+        </button>
+        <button class="icon-btn" id="soundToggle" title="Toggle beeps & vibration" aria-label="Toggle sound">
+          <span id="soundIcon">🔔</span>
+        </button>
+        <button class="icon-btn" id="wakeToggle" title="Keep screen awake" aria-label="Keep screen awake">
+          <span id="wakeIcon">☀️</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="main-content" id="mainContent">
+      <!-- TODAY TAB -->
+      <section class="tab-view active" id="view-today"></section>
+
+      <!-- MOBILITY TAB -->
+      <section class="tab-view" id="view-mobility"></section>
+
+      <!-- GYM TAB -->
+      <section class="tab-view" id="view-gym"></section>
+
+      <!-- CARDIO TAB -->
+      <section class="tab-view" id="view-cardio"></section>
+
+      <!-- GUIDE / HISTORY TAB -->
+      <section class="tab-view" id="view-guide"></section>
+    </main>
+
+    <!-- Floating Gym Rest Timer Dock -->
+    <div class="rest-dock hidden" id="restDock" role="status" aria-live="polite">
+      <div class="rest-dock-info">
+        <div class="rest-dock-label" id="restDockLabel">Rest Timer</div>
+        <div class="rest-dock-time" id="restDockTime">01:30</div>
+      </div>
+      <div class="rest-dock-progress">
+        <div class="rest-dock-fill" id="restDockFill"></div>
+      </div>
+      <div class="rest-dock-btns">
+        <button class="chip-btn" id="restMinus15">-15s</button>
+        <button class="chip-btn" id="restPlus15">+15s</button>
+        <button class="chip-btn danger" id="restSkip">Skip</button>
+      </div>
+    </div>
+
+    <!-- Bottom Navigation -->
+    <nav class="bottom-nav" aria-label="Main navigation">
+      <button class="nav-item active" data-tab="today">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="3"/><path d="M16 2v4M8 2v4M3 10h18"/><path d="m9 15 2 2 4-4"/></svg>
+        <span>Today</span>
+      </button>
+      <button class="nav-item" data-tab="mobility">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2.5"/><path d="M12 8v5m0 0-4 6m4-6 4 6M6 12c2.5-1 4-1.5 6-1.5s3.5.5 6 1.5"/></svg>
+        <span>Mobility</span>
+      </button>
+      <button class="nav-item" data-tab="gym">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 6.5v11M17.5 6.5v11M4 9v6M20 9v6M6.5 12h11"/></svg>
+        <span>Gym</span>
+      </button>
+      <button class="nav-item" data-tab="cardio">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>
+        <span>Zone 2</span>
+      </button>
+      <button class="nav-item" data-tab="guide">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+        <span>Guide</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Full-Screen Active Hold / Interval Modal -->
+  <div class="modal-overlay hidden" id="timerModal" aria-modal="true" role="dialog">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <div>
+          <div class="modal-eyebrow" id="tmEyebrow">Timed Hold</div>
+          <h2 class="modal-title" id="tmTitle">Side Plank</h2>
+        </div>
+        <button class="icon-btn" id="tmClose" aria-label="Close timer">✕</button>
+      </div>
+      <div class="ring-wrap sm">
+        <svg viewBox="0 0 220 220" class="timer-ring">
+          <circle cx="110" cy="110" r="96" class="ring-bg"/>
+          <circle cx="110" cy="110" r="96" class="ring-fg" id="tmRingFg"/>
+        </svg>
+        <div class="ring-center">
+          <div class="ring-phase" id="tmPhase">READY</div>
+          <div class="ring-time" id="tmTime">00:25</div>
+          <div class="ring-sub" id="tmSub"></div>
+        </div>
+      </div>
+      <div class="tm-cue-box" id="tmCueBox"></div>
+      <div class="tm-controls">
+        <button class="btn secondary" id="tmAdjust">-5s</button>
+        <button class="btn primary lg" id="tmStartPause">Start</button>
+        <button class="btn secondary" id="tmPlus">+5s</button>
+      </div>
+      <button class="btn ghost full" id="tmReset" style="margin-top:8px;">Reset</button>
+    </div>
+  </div>
+
+  <!-- Session Finish / Traffic Light Modal -->
+  <div class="modal-overlay hidden" id="finishModal" aria-modal="true" role="dialog">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <div>
+          <div class="modal-eyebrow">Check-In</div>
+          <h2 class="modal-title" id="fmTitle">Session Complete</h2>
+        </div>
+        <button class="icon-btn" id="fmClose" aria-label="Close check-in">✕</button>
+      </div>
+      <p class="muted" style="margin-bottom:14px;">How did your neck, lower back, and right shin/ankle feel during and right after?</p>
+      <div class="traffic-picker" id="fmTraffic">
+        <button class="tp-btn green selected" data-level="green">
+          <strong>🟢 Green</strong>
+          <span>Calm, loose, ≤ 2/10 stiffness</span>
+        </button>
+        <button class="tp-btn yellow" data-level="yellow">
+          <strong>🟡 Yellow</strong>
+          <span>3–4/10 ache or extra stiffness</span>
+        </button>
+        <button class="tp-btn red" data-level="red">
+          <strong>🔴 Red</strong>
+          <span>Tingling/numbness down shin/arm</span>
+        </button>
+      </div>
+      <label class="field-label" for="fmNotes">Optional note (pain side, weight feel, etc.)</label>
+      <textarea id="fmNotes" class="input" rows="2" placeholder="e.g., Right shin stayed completely calm; leg press felt solid."></textarea>
+      <button class="btn primary full" id="fmSave" style="margin-top:14px;">Save to Log</button>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div class="toast hidden" id="toast" role="status"></div>
+
+  <script src="./data.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

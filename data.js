@@ -1,0 +1,806 @@
+/* SpineFit Workout & Reference Data
+ * Spine-friendly daily mobility, strength training, and Zone 2 run-walk companion
+ */
+
+window.SPINEFIT_DATA = {
+  profile: {
+    defaultAge: 48,
+    defaultRestingHR: 65,
+    focusSummary: 'C3–C7 neck & L4–5 lower back'
+  },
+
+  weeklySchedule: [
+    { day: 1, short: 'Mon', label: 'Gym — Full Body A', type: 'gym', ref: 'A', mins: '50–60 min', note: 'Plus Daily Mobility' },
+    { day: 2, short: 'Tue', label: 'Zone 2 Run / Walk', type: 'cardio', ref: 'w1_2', mins: '35–45 min', note: 'Keep conversational pace' },
+    { day: 3, short: 'Wed', label: 'Gym — Full Body B', type: 'gym', ref: 'B', mins: '50–60 min', note: 'Plus Daily Mobility' },
+    { day: 4, short: 'Thu', label: 'Zone 2 Run / Walk', type: 'cardio', ref: 'w1_2', mins: '35–45 min', note: 'Drop to walk if tingling' },
+    { day: 5, short: 'Fri', label: 'Gym — Full Body C', type: 'gym', ref: 'C', mins: '50–60 min', note: 'Plus Daily Mobility' },
+    { day: 6, short: 'Sat', label: 'Optional Jog or Walk', type: 'cardio', ref: 'yellow', mins: '30–45 min', note: 'Only if feeling fresh' },
+    { day: 0, short: 'Sun', label: 'Full Rest & Reset', type: 'rest', ref: 'daily', mins: '12–15 min', note: 'Daily Mobility only' }
+  ],
+
+  mobilityRoutines: {
+    daily: {
+      id: 'daily',
+      title: 'Daily Mobility & Relief',
+      subtitle: '9 gentle moves · ~13 min · mild 2–3/10 stretch',
+      exercises: [
+        {
+          id: 'mob_chin_tuck',
+          name: 'Gentle Chin Tucks',
+          region: 'Neck (C3–C7)',
+          sets: 2,
+          duration: 28,
+          rest: 10,
+          sides: 'single',
+          repNote: '8 slow reps · 3s hold each',
+          cues: [
+            'Sit or stand tall with eyes straight ahead.',
+            'Gently glide your chin straight backward (subtle double chin), lengthening the back of your neck.',
+            'Hold softly for 3 seconds, then relax back to neutral.'
+          ],
+          avoid: 'Do NOT tip chin downward forcefully or jam your head back.',
+          voiceStart: 'Gentle chin tucks. Glide chin straight back, lengthening the back of your neck.'
+        },
+        {
+          id: 'mob_scap_squeeze',
+          name: 'Shoulder Blade Squeezes',
+          region: 'Upper Back',
+          sets: 2,
+          duration: 32,
+          rest: 10,
+          sides: 'single',
+          repNote: '10 reps · 3s hold each',
+          cues: [
+            'Drop your shoulders away from your ears first.',
+            'Gently draw shoulder blades together and slightly downward (like tucking them into back pockets).',
+            'Keep neck long and jaw relaxed.'
+          ],
+          avoid: 'Do NOT shrug upward toward your ears.',
+          voiceStart: 'Shoulder blade squeezes. Drop shoulders down, gently squeeze back.'
+        },
+        {
+          id: 'mob_open_book',
+          name: 'Side-Lying Open Books',
+          region: 'Thoracic Spine',
+          sets: 1,
+          duration: 45,
+          rest: 10,
+          sides: 'both',
+          repNote: '6–8 slow reps each side',
+          cues: [
+            'Lie on your side, knees bent and stacked (pillow between knees optional).',
+            'Keep knees glued together so your lower back stays quiet.',
+            'Open top arm smoothly toward the floor behind you, eyes following your hand.'
+          ],
+          avoid: 'Do NOT let the top knee lift and twist L4–5.',
+          voiceStart: 'Side-lying open books. Keep knees stacked and rotate gently through the upper back.'
+        },
+        {
+          id: 'mob_wall_angels',
+          name: 'Wall Angels / Floor Slides',
+          region: 'Posture & Shoulders',
+          sets: 2,
+          duration: 32,
+          rest: 10,
+          sides: 'single',
+          repNote: '8 slow controlled reps',
+          cues: [
+            'Stand with back against a wall, feet slightly forward, ribs gently tucked.',
+            'Lightly slide forearms upward and back down in a comfortable range.',
+            'Keep shoulders dropped and neck relaxed against/near the wall.'
+          ],
+          avoid: 'Do NOT arch your lower back off the wall or jut your chin forward.',
+          voiceStart: 'Wall angels. Ribs tucked, slide arms gently up and down.'
+        },
+        {
+          id: 'mob_cat_camel',
+          name: 'Cat-Camel (Mid-Range)',
+          region: 'Whole Spine',
+          sets: 1,
+          duration: 50,
+          rest: 10,
+          sides: 'single',
+          repNote: '8–10 smooth slow cycles',
+          cues: [
+            'On hands and knees (pad knees if needed), hands under shoulders.',
+            'Move gently through the middle of the arch and round with slow breaths.',
+            'Think motion and lubrication, not stretching to the limit.'
+          ],
+          avoid: 'Do NOT force extreme end-range arching or deep rounding.',
+          voiceStart: 'Gentle cat-camel. Smooth mid-range motion only.'
+        },
+        {
+          id: 'mob_hip_flexor',
+          name: 'Half-Kneeling Hip Flexor Stretch',
+          region: 'Hips (L4–5 Relief)',
+          sets: 2,
+          duration: 35,
+          rest: 8,
+          sides: 'both',
+          repNote: '35s hold each side',
+          cues: [
+            'Kneel on a soft pad with front foot flat.',
+            'Gently tuck your tailbone under (lightly squeeze back glute).',
+            'Shift weight forward a few centimetres until you feel a mild front-hip stretch.'
+          ],
+          avoid: 'Do NOT arch your lower back to fake a deeper stretch.',
+          voiceStart: 'Hip flexor stretch. Tuck tailbone slightly, squeeze back glute, shift gently forward.'
+        },
+        {
+          id: 'mob_fig4',
+          name: 'Lying Figure-4 Glute Stretch',
+          region: 'Glutes & Hips',
+          sets: 2,
+          duration: 35,
+          rest: 8,
+          sides: 'both',
+          repNote: '35s hold each side',
+          cues: [
+            'Lie on your back, cross one ankle over the opposite knee.',
+            'Gently draw the bottom thigh toward you until you feel a calm glute stretch.',
+            'Keep head supported on a thin pillow if your chin tips up.'
+          ],
+          avoid: 'Keep your tailbone resting on the floor — do NOT curl your lower back up.',
+          voiceStart: 'Figure-4 glute stretch. Keep tailbone resting down on the floor.'
+        },
+        {
+          id: 'mob_hamstring',
+          name: 'Lying Strap Hamstring Stretch',
+          region: 'Hamstrings (Safe)',
+          sets: 2,
+          duration: 30,
+          rest: 8,
+          sides: 'both',
+          repNote: '30s hold each side',
+          cues: [
+            'Lie flat on your back (protects L4–5 compared with standing toe-touches).',
+            'Loop a towel or strap around one foot and lift slowly.',
+            'Stop at a mild 2–3/10 stretch in the back of the thigh.'
+          ],
+          avoid: 'Stop IMMEDIATELY before any tingling down your shin or ankle.',
+          voiceStart: 'Lying hamstring stretch. Mild tension only — stop before any tingling.'
+        },
+        {
+          id: 'mob_upper_trap',
+          name: 'Gentle Upper Trap Tilt',
+          region: 'Neck (Optional)',
+          sets: 1,
+          duration: 25,
+          rest: 5,
+          sides: 'both',
+          repNote: '25s light hold each side',
+          cues: [
+            'Sit tall and let the opposite arm hang heavy by your side.',
+            'Gently tilt one ear toward the same shoulder using only gravity.',
+            'Breathe slowly and keep jaw unclenched.'
+          ],
+          avoid: 'Do NOT pull your head with your hand. Skip if it causes arm tingling.',
+          voiceStart: 'Optional gentle neck tilt. Do not pull on your head; skip if any tingling.'
+        }
+      ]
+    },
+    desk: {
+      id: 'desk',
+      title: '2-Min Desk Reset',
+      subtitle: 'Quick midday neck & shoulder relief',
+      exercises: [
+        {
+          id: 'desk_chin',
+          name: 'Standing Chin Tucks',
+          region: 'Neck',
+          sets: 1,
+          duration: 30,
+          rest: 5,
+          sides: 'single',
+          repNote: '5–6 slow reps',
+          cues: ['Stand up tall.', 'Glide chin straight back for 3 seconds, relax, repeat.'],
+          avoid: 'Keep eyes level — do not tilt head down.',
+          voiceStart: 'Stand tall. Five gentle chin tucks.'
+        },
+        {
+          id: 'desk_rolls',
+          name: 'Slow Backward Shoulder Rolls',
+          region: 'Shoulders',
+          sets: 1,
+          duration: 35,
+          rest: 5,
+          sides: 'single',
+          repNote: '8 slow circles backward',
+          cues: ['Draw big calm circles up, back, and all the way down.', 'Let shoulder blades slide down your back.'],
+          avoid: 'Keep neck loose and jaw unclenched.',
+          voiceStart: 'Slow backward shoulder rolls. Relax down away from ears.'
+        },
+        {
+          id: 'desk_breathe',
+          name: 'Shoulder-Drop Breathing',
+          region: 'Reset',
+          sets: 1,
+          duration: 45,
+          rest: 0,
+          sides: 'single',
+          repNote: '5 slow nasal breaths',
+          cues: ['Inhale softly through your nose for 4 seconds.', 'Exhale slowly for 5–6 seconds and let shoulders melt downward.'],
+          avoid: 'Do not shrug your chest up when inhaling.',
+          voiceStart: 'Five slow nasal breaths. Let shoulders drop on every exhale.'
+        }
+      ]
+    },
+    warmup: {
+      id: 'warmup',
+      title: '5-Min Gym Warm-Up',
+      subtitle: 'Run right before lifting Days A, B, or C',
+      exercises: [
+        {
+          id: 'wu_walk',
+          name: 'Easy Walk or Bike',
+          region: 'Cardio Primer',
+          sets: 1,
+          duration: 120,
+          rest: 10,
+          sides: 'single',
+          repNote: '2 min light effort (3 min if cold)',
+          cues: ['Keep posture tall, relaxed cadence.', 'Just raise blood flow and warm joints.'],
+          avoid: 'Keep bike handlebars high enough so your neck isn’t craned up.',
+          voiceStart: 'Start with two minutes easy walk or stationary bike.'
+        },
+        {
+          id: 'wu_open_book',
+          name: 'Open Books (Thoracic)',
+          region: 'Upper Back',
+          sets: 1,
+          duration: 25,
+          rest: 5,
+          sides: 'both',
+          repNote: '6 slow reps/side',
+          cues: ['Knees stacked together, rotate only the upper back.'],
+          avoid: 'Keep lower back still.',
+          voiceStart: 'Six open books each side.'
+        },
+        {
+          id: 'wu_cat_camel',
+          name: 'Gentle Cat-Camel',
+          region: 'Spine',
+          sets: 1,
+          duration: 30,
+          rest: 5,
+          sides: 'single',
+          repNote: '6 slow cycles',
+          cues: ['Smooth mid-range curve only.'],
+          avoid: 'No forced end-range.',
+          voiceStart: 'Six gentle cat-camels.'
+        },
+        {
+          id: 'wu_bridge',
+          name: 'Bodyweight Glute Bridges',
+          region: 'Glutes',
+          sets: 1,
+          duration: 35,
+          rest: 5,
+          sides: 'single',
+          repNote: '10 controlled reps',
+          cues: ['Drive through heels, squeeze glutes to a straight line.', 'Exhale softly at the top.'],
+          avoid: 'Do NOT hyperextend lower back at the top.',
+          voiceStart: 'Ten bodyweight glute bridges. Stop at a straight line.'
+        },
+        {
+          id: 'wu_band',
+          name: 'Light Band Pull-Aparts',
+          region: 'Upper Back',
+          sets: 1,
+          duration: 30,
+          rest: 0,
+          sides: 'single',
+          repNote: '10–12 light reps',
+          cues: ['Hands shoulder height, squeeze shoulder blades together.', 'Long relaxed neck.'],
+          avoid: 'Avoid shrugging upward.',
+          voiceStart: 'Ten light band pull-aparts. Shoulders down, neck long.'
+        }
+      ]
+    }
+  },
+
+  gymDays: {
+    A: {
+      id: 'A',
+      title: 'Full Body A',
+      subtitle: 'Leg Press · Row · DB Press · Core Stability',
+      rpeTarget: 'RPE 6–7 (leave 3–4 reps in tank)',
+      exercises: [
+        {
+          id: 'a_leg_press',
+          name: 'Leg Press',
+          detail: 'Feet mid–high on pad',
+          sets: 3,
+          repRange: '10–12',
+          repMin: 10,
+          repMax: 12,
+          defaultRest: 90,
+          rpe: '6–7',
+          defaultWeight: '',
+          cues: [
+            'Place feet shoulder-width, mid-to-high on the footplate.',
+            'Lower smoothly and STOP before your tailbone curls off the seat pad.',
+            'Rest head lightly on pad; keep neck neutral and jaw relaxed.',
+            'Exhale smoothly as you press — avoid straining/holding breath.'
+          ],
+          avoid: 'Do NOT let pelvis tuck under ("butt wink") — that rounds L4–5 under load.'
+        },
+        {
+          id: 'a_cs_row',
+          name: 'Chest-Supported Row',
+          detail: 'Machine or DB on incline bench',
+          sets: 3,
+          repRange: '10–12',
+          repMin: 10,
+          repMax: 12,
+          defaultRest: 75,
+          rpe: '6–7',
+          defaultWeight: '',
+          cues: [
+            'Let the chest pad fully support your torso so L4–5 rests.',
+            'Keep gaze forward/slightly down in line with spine (long neck).',
+            'Pull elbows back toward ribs; pause 1 second squeezing shoulder blades.',
+            'Lower smoothly for 2–3 seconds.'
+          ],
+          avoid: 'Do NOT shrug shoulders toward ears or crane neck up.'
+        },
+        {
+          id: 'a_db_bench',
+          name: 'DB Bench Press',
+          detail: 'Flat or slight 15° incline',
+          sets: 3,
+          repRange: '10–12',
+          repMin: 10,
+          repMax: 12,
+          defaultRest: 75,
+          rpe: '6–7',
+          defaultWeight: '',
+          cues: [
+            'Keep head resting flat on the bench throughout.',
+            'Feet flat on floor, gentle core brace (minimal lower-back arch).',
+            'Draw shoulder blades softly back and down; elbows ~45° from torso.',
+            'Press smoothly up without locking violently.'
+          ],
+          avoid: 'Avoid excessive lower-back arching (stresses L3–4 right facet joint).'
+        },
+        {
+          id: 'a_leg_curl',
+          name: 'Seated or Lying Leg Curl',
+          detail: 'Machine',
+          sets: 3,
+          repRange: '12',
+          repMin: 12,
+          repMax: 12,
+          defaultRest: 60,
+          rpe: '6–7',
+          defaultWeight: '',
+          cues: [
+            'Align knee joint with the machine pivot point.',
+            'Keep hips anchored into the seat/pad throughout.',
+            'Control the return for 2–3 seconds.'
+          ],
+          avoid: 'Stop before your hips lift off the pad.'
+        },
+        {
+          id: 'a_pallof',
+          name: 'Cable Pallof Press',
+          detail: 'Anti-rotation core',
+          sets: 3,
+          repRange: '10 / side',
+          repMin: 10,
+          repMax: 10,
+          defaultRest: 60,
+          rpe: '6–7',
+          defaultWeight: '',
+          timed: { duration: 25, sides: 'both', label: '10 slow presses / side (~25s)' },
+          cues: [
+            'Stand sideways to cable set at chest height; soft knees, tall spine.',
+            'Press handle straight out in front of chest; hold 1–2s resisting the twist.',
+            'Bring smoothly back to sternum. Long neck, shoulders down.'
+          ],
+          avoid: 'Do NOT twist torso or hips toward the cable stack.'
+        },
+        {
+          id: 'a_bird_dog',
+          name: 'Bird Dog',
+          detail: '3-sec hold per rep',
+          sets: 2,
+          repRange: '8 / side',
+          repMin: 8,
+          repMax: 8,
+          defaultRest: 45,
+          rpe: '6',
+          defaultWeight: 'BW',
+          timed: { duration: 30, sides: 'both', label: '8 reps × 3s hold (~30s/side)' },
+          cues: [
+            'Hands under shoulders, knees under hips; light abdominal brace.',
+            'Reach opposite arm & leg LONG (not high!) — imagine balancing a cup on your lower back.',
+            'Hold 3 seconds, return cleanly, keep eyes looking down between hands.'
+          ],
+          avoid: 'Do NOT lift leg too high and sag/arch L4–5, and don’t look up.'
+        }
+      ]
+    },
+    B: {
+      id: 'B',
+      title: 'Full Body B',
+      subtitle: 'Split Squat · Lat Pulldown · Landmine · Side Plank',
+      rpeTarget: 'RPE 6–7 (leave 3–4 reps in tank)',
+      exercises: [
+        {
+          id: 'b_rev_lunge',
+          name: 'Supported Reverse Lunge',
+          detail: 'Or Split Squat · hold rack/bench or DBs',
+          sets: 3,
+          repRange: '8–10 / leg',
+          repMin: 8,
+          repMax: 10,
+          defaultRest: 75,
+          rpe: '6–7',
+          defaultWeight: '',
+          cues: [
+            'Start light (even bodyweight + hand support on a rack at first).',
+            'Step back softly, keep torso tall and gently braced.',
+            'Drive through the full front foot to return smoothly.',
+            'Notice right-side comfort — keep range smooth and pain-free.'
+          ],
+          avoid: 'Do NOT slam the back knee down or tip chest forward into rounding.'
+        },
+        {
+          id: 'b_lat_pd',
+          name: 'Lat Pulldown',
+          detail: 'Neutral / V-grip to upper chest',
+          sets: 3,
+          repRange: '10–12',
+          repMin: 10,
+          repMax: 12,
+          defaultRest: 75,
+          rpe: '6–7',
+          defaultWeight: '',
+          cues: [
+            'Secure thigh pad snugly; sit tall with very slight ~10° lean back.',
+            'Lead the pull by drawing shoulder blades down first, then elbows to sides.',
+            'Pull bar/handle to the FRONT (upper chest) with chin lightly tucked.'
+          ],
+          avoid: 'NEVER pull behind the neck or jut your chin forward.'
+        },
+        {
+          id: 'b_landmine',
+          name: 'Landmine / High-Incline DB Press',
+          detail: '45–60° angle · neck-friendly',
+          sets: 3,
+          repRange: '10 / side',
+          repMin: 10,
+          repMax: 10,
+          defaultRest: 75,
+          rpe: '6–7',
+          defaultWeight: '',
+          cues: [
+            'Ribs stacked over hips (no arching lower back).',
+            'Press forward-and-up smoothly along the natural arc.',
+            'Keep gaze level straight ahead; opposite shoulder relaxed down.'
+          ],
+          avoid: 'Avoid leaning back to turn it into a flat press or looking up at the ceiling.'
+        },
+        {
+          id: 'b_hip_thrust',
+          name: 'Glute Bridge / Hip Thrust',
+          detail: 'Bench or machine',
+          sets: 3,
+          repRange: '12',
+          repMin: 12,
+          repMax: 12,
+          defaultRest: 75,
+          rpe: '6–7',
+          defaultWeight: '',
+          cues: [
+            'Tuck chin gently forward (eyes looking ahead, NOT up at ceiling).',
+            'Drive through heels and squeeze glutes at the top.',
+            'STOP at a straight shoulder–hip–knee line.'
+          ],
+          avoid: 'Do NOT push hips past neutral and arch L3–5.'
+        },
+        {
+          id: 'b_face_pull',
+          name: 'Cable Face Pull',
+          detail: 'Light rope attachment',
+          sets: 3,
+          repRange: '12–15',
+          repMin: 12,
+          repMax: 15,
+          defaultRest: 60,
+          rpe: '6–7',
+          defaultWeight: '',
+          cues: [
+            'Set cable around upper-chest/eye height.',
+            'Pull rope toward forehead, thumbs rotating back behind ears.',
+            'Use a light weight — focus on rear shoulders and middle/lower traps.'
+          ],
+          avoid: 'Do NOT arch low back or shrug traps toward ears.'
+        },
+        {
+          id: 'b_side_plank',
+          name: 'Side Plank',
+          detail: 'Knees bent first → straight legs later',
+          sets: 3,
+          repRange: '20–30s / side',
+          repMin: 20,
+          repMax: 30,
+          defaultRest: 45,
+          rpe: '6–7',
+          defaultWeight: 'BW',
+          timed: { duration: 25, sides: 'both', label: '25s hold each side' },
+          cues: [
+            'Elbow directly beneath shoulder; push floor away so shoulder stays packed.',
+            'Lift hips into a straight line from ear to knee/ankle.',
+            'Keep neck aligned with torso (don’t let head droop downward).'
+          ],
+          avoid: 'Stop the hold as soon as hips begin sagging or neck strains.'
+        }
+      ]
+    },
+    C: {
+      id: 'C',
+      title: 'Full Body C',
+      subtitle: 'Box Squat · Cable Row · Pull-Through · Dead Bug · Carry',
+      rpeTarget: 'RPE 6–7 (leave 3–4 reps in tank)',
+      exercises: [
+        {
+          id: 'c_box_squat',
+          name: 'Goblet Box Squat',
+          detail: 'Tap a bench/box lightly',
+          sets: 3,
+          repRange: '10',
+          repMin: 10,
+          repMax: 10,
+          defaultRest: 90,
+          rpe: '6–7',
+          defaultWeight: '',
+          cues: [
+            'Hold one DB close to your chest with elbows tucked down.',
+            'Brace gently; sit hips back and down to lightly KISS the bench (don’t plop).',
+            'Keep gaze forward ~3m ahead on the floor so your neck stays straight.'
+          ],
+          avoid: 'Stop before your lower back rounds or chest caves.'
+        },
+        {
+          id: 'c_cable_row',
+          name: 'Seated Cable Row',
+          detail: 'Neutral narrow/medium grip',
+          sets: 3,
+          repRange: '10–12',
+          repMin: 10,
+          repMax: 12,
+          defaultRest: 75,
+          rpe: '6–7',
+          defaultWeight: '',
+          cues: [
+            'Sit upright like a tall pillar; keep knees softly bent.',
+            'Pull handle to lower ribs while drawing shoulder blades back and down.',
+            'Torso stays completely still — zero rocking!'
+          ],
+          avoid: 'Do NOT lean forward to round L4–5 or whip backwards with momentum.'
+        },
+        {
+          id: 'c_chest_press',
+          name: 'Machine or Cable Chest Press',
+          detail: 'Seated supported',
+          sets: 3,
+          repRange: '10–12',
+          repMin: 10,
+          repMax: 12,
+          defaultRest: 75,
+          rpe: '6–7',
+          defaultWeight: '',
+          cues: [
+            'Set seat so handles line up with mid-chest.',
+            'Rest back of head lightly against pad; keep shoulders down.',
+            'Smooth push, controlled 2–3s return without letting shoulders roll forward.'
+          ],
+          avoid: 'Avoid jutting chin forward during the last reps.'
+        },
+        {
+          id: 'c_pull_through',
+          name: 'Cable Pull-Through',
+          detail: 'Pure hip hinge (low shear)',
+          sets: 3,
+          repRange: '12',
+          repMin: 12,
+          repMax: 12,
+          defaultRest: 75,
+          rpe: '6–7',
+          defaultWeight: '',
+          cues: [
+            'Face away from low cable, rope held straight between legs.',
+            'Push hips straight BACK like closing a car door with your glutes; keep torso rigid/flat.',
+            'Drive hips forward to stand tall, squeeze glutes lightly at top.'
+          ],
+          avoid: 'Do NOT bend at the waist or over-arch backwards at the top.'
+        },
+        {
+          id: 'c_calf_raise',
+          name: 'Leg-Press Calf Raise',
+          detail: 'Or BW single-leg calf raise',
+          sets: 3,
+          repRange: '12–15',
+          repMin: 12,
+          repMax: 15,
+          defaultRest: 60,
+          rpe: '7',
+          defaultWeight: '',
+          cues: [
+            'Balls of feet on lower edge of leg press pad, knees slightly soft (not hyper-locked).',
+            'Slow 2-sec lower into mild stretch, smooth press onto toes.',
+            'Builds ankle & calf resilience for jogging with zero spine compression.'
+          ],
+          avoid: 'Never use heavy standing shoulder-pad calf raise machines.'
+        },
+        {
+          id: 'c_dead_bug',
+          name: 'Dead Bug',
+          detail: 'Anti-extension core',
+          sets: 3,
+          repRange: '6–8 / side',
+          repMin: 6,
+          repMax: 8,
+          defaultRest: 45,
+          rpe: '6',
+          defaultWeight: 'BW',
+          timed: { duration: 40, sides: 'single', label: '6–8 slow alternating reps/side' },
+          cues: [
+            'Lie on back (small pillow under head if chin tilts up). Arms up, knees bent 90°.',
+            'Gently keep neutral lower back stable (don’t let it pop upward).',
+            'Exhale slowly while extending opposite arm and heel toward the floor.'
+          ],
+          avoid: 'Only extend as far as your lower back stays calm and anchored.'
+        },
+        {
+          id: 'c_suitcase',
+          name: 'Suitcase Carry',
+          detail: '1 moderate DB · tall walk',
+          sets: 2,
+          repRange: '30–40m / side',
+          repMin: 30,
+          repMax: 40,
+          defaultRest: 60,
+          rpe: '6–7',
+          defaultWeight: '',
+          timed: { duration: 40, sides: 'both', label: '~40s walk each side' },
+          cues: [
+            'Hold one dumbbell at your side like a heavy suitcase.',
+            'Walk slowly and tall — keep both shoulders completely level.',
+            'Keep neck long, eyes forward ~15m, gentle core brace.'
+          ],
+          avoid: 'Do NOT lean sideways away from the weight or shrug the shoulder.'
+        }
+      ]
+    }
+  },
+
+  cardioPlans: [
+    {
+      id: 'w1_2',
+      label: 'Weeks 1–2',
+      title: 'Gentle Return (1 min / 2 min)',
+      summary: '9× (1m easy jog / 2m brisk walk) · 35 min',
+      segments: buildIntervals(300, 9, 60, 120, 300)
+    },
+    {
+      id: 'w3_4',
+      label: 'Weeks 3–4',
+      title: 'Building Rhythm (2 min / 1.5 min)',
+      summary: '9× (2m easy jog / 1.5m brisk walk) · 40 min',
+      segments: buildIntervals(300, 9, 120, 90, 300)
+    },
+    {
+      id: 'w5_6',
+      label: 'Weeks 5–6',
+      title: 'Steady Base (3.5 min / 1 min)',
+      summary: '8× (3.5m easy jog / 1m walk) · 45 min',
+      segments: buildIntervals(300, 8, 210, 60, 300)
+    },
+    {
+      id: 'w7_8',
+      label: 'Weeks 7–8',
+      title: 'Longer Strides (6 min / 1 min)',
+      summary: '5× (6m easy jog / 1m walk) · 44 min',
+      segments: buildIntervals(300, 5, 360, 60, 300)
+    },
+    {
+      id: 'continuous',
+      label: 'Week 9+',
+      title: 'Continuous Zone 2 Jog',
+      summary: '5m warm-up · 30m easy jog · 5m cool-down',
+      segments: [
+        { phase: 'warmup', label: 'Brisk Walk Warm-Up', duration: 300, cue: 'Tall posture, easy pace, wake up ankles.' },
+        { phase: 'jog', label: 'Easy Zone 2 Jog', duration: 1800, cue: 'Short soft steps, full-sentence talk test, eyes ahead.' },
+        { phase: 'cooldown', label: 'Easy Walk Cool-Down', duration: 300, cue: 'Drop heart rate gently; relaxed breathing.' }
+      ]
+    },
+    {
+      id: 'yellow',
+      label: 'Yellow-Flag Swap',
+      title: 'Low-Impact Zone 2 Walk / Bike',
+      summary: '5m easy · 30m steady incline walk / elliptical · 5m cool-down',
+      segments: [
+        { phase: 'warmup', label: 'Easy Start', duration: 300, cue: 'Keep handlebars high if cycling so neck stays neutral.' },
+        { phase: 'walk', label: 'Steady Zone 2 Effort', duration: 1800, cue: 'Zero impact on L4–5. Conversational breathing.' },
+        { phase: 'cooldown', label: 'Easy Cool-Down', duration: 300, cue: 'Slow down smoothly and check how lower back feels.' }
+      ]
+    }
+  ],
+
+  jogTips: [
+    'Short, light cadence beats long heavy heel strikes (less L4–5 impact).',
+    'Look 10–15 m ahead — avoid constantly looking down at your watch/phone.',
+    'Favor treadmill, track, or park paths over hard concrete early on.',
+    'If right shin/ankle starts tingling, switch to an easy walk immediately.'
+  ],
+
+  safety: {
+    traffic: [
+      {
+        level: 'green',
+        title: 'GREEN — Good to Continue',
+        desc: 'Mild muscle effort or light stiffness that warms up and feels looser afterward. Any discomfort ≤ 2/10 and settles within 24h.'
+      },
+      {
+        level: 'yellow',
+        title: 'YELLOW — Modify / Scale Back',
+        desc: 'Ache rises to 3–4/10, feels pinchy, or lingers into the next morning. Lower weight, shorten range, or swap jog for low-impact walk/bike.'
+      },
+      {
+        level: 'red',
+        title: 'RED — Stop That Move',
+        desc: 'Tingling, numbness, or zinging pain spreading further DOWN your right shin/ankle (or into either arm). Stop that exercise immediately.'
+      }
+    ],
+    skipNeck: [
+      'Behind-the-neck presses & pulldowns',
+      'Upright rows & heavy shrugs',
+      'Forceful neck circles or hand-pulled stretches',
+      'Looking sharply upward during squats, rows, or bridges'
+    ],
+    skipBack: [
+      'Crunches, sit-ups, Russian twists & torso-rotation machines',
+      'Heavy barbell back squats & conventional floor deadlifts',
+      'Bent-over barbell rows under fatigue',
+      'Standing calf-raise machines with heavy shoulder pads'
+    ],
+    redFlags: 'Seek prompt medical review for any new weakness (foot drop/tripping, hand clumsiness), groin/saddle numbness, or sudden bladder/bowel changes.'
+  }
+};
+
+function buildIntervals(warmupSec, rounds, jogSec, walkSec, cooldownSec) {
+  const segs = [
+    { phase: 'warmup', label: 'Brisk Walk Warm-Up', duration: warmupSec, cue: 'Tall posture, relaxed shoulders, warm up hips & ankles.' }
+  ];
+  for (let i = 1; i <= rounds; i++) {
+    segs.push({
+      phase: 'jog',
+      label: `Easy Jog (${i}/${rounds})`,
+      duration: jogSec,
+      round: i,
+      rounds,
+      cue: 'Short soft steps, eyes 10–15 m ahead, full-sentence talk test.'
+    });
+    if (walkSec > 0 && i < rounds) {
+      segs.push({
+        phase: 'walk',
+        label: `Brisk Walk (${i}/${rounds})`,
+        duration: walkSec,
+        round: i,
+        rounds,
+        cue: 'Shake shoulders loose, nasal breathing, check right shin/ankle.'
+      });
+    }
+  }
+  segs.push({
+    phase: 'cooldown',
+    label: 'Easy Walk Cool-Down',
+    duration: cooldownSec,
+    cue: 'Bring heart rate down smoothly; nice work!'
+  });
+  return segs;
+}

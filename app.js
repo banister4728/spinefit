@@ -1,0 +1,1544 @@
+/* SpineFit PWA Logic — Vanilla JS, Offline-First, Drift-Corrected Timers */
+(() => {
+  'use strict';
+
+  const DATA = window.SPINEFIT_DATA;
+  const STORE_KEY = 'spinefit_state_v1';
+  const RING_CIRCUM = 2 * Math.PI * 96; // 603.19
+
+  /* ---------------- State & Persistence ---------------- */
+  const defaultState = () => ({
+    settings: {
+      voice: true,
+      sound: true,
+      wakeLock: true,
+      restingHR: DATA.profile.defaultRestingHR,
+      age: DATA.profile.defaultAge
+    },
+    activeTab: 'today',
+    mobilityMode: 'daily', // 'daily' | 'desk' | 'warmup'
+    gymDay: suggestGymDay(),
+    cardioPlanId: 'w1_2',
+    expandedCues: {},      // exerciseId -> boolean
+    lastWeights: {},       // exerciseId -> last weight string
+    lastReps: {},          // exerciseId -> last array of reps
+    progressionReady: {},  // exerciseId -> boolean (all sets hit repMax cleanly + green check-in)
+    activeGymSession: {
+      A: {}, B: {}, C: {}  // exerciseId -> [{ w, r, done }]
+    },
+    history: []            // [{ id, dateISO, type, ref, title, traffic, note, summary }]
+  });
+
+  function suggestGymDay() {
+    const d = new Date().getDay();
+    if (d === 3) return 'B';
+    if (d === 5) return 'C';
+    return 'A';
+  }
+
+  let state = loadState();
+
+  function loadState() {
+    try {
+      const raw = localStorage.getItem(STORE_KEY);
+      if (!raw) return defaultState();
+      const parsed = JSON.parse(raw);
+      const base = defaultState();
+      return {
+        ...base,
+        ...parsed,
+        settings: { ...base.settings, ...(parsed.settings || {}) },
+        activeGymSession: {
+          A: (parsed.activeGymSession && parsed.activeGymSession.A) || {},
+          B: (parsed.activeGymSession && parsed.activeGymSession.B) || {},
+          C: (parsed.activeGymSession && parsed.activeGymSession.C) || {}
+        }
+      };
+    } catch {
+      return defaultState();
+    }
+  }
+
+  function saveState() {
+    try {
+      localStorage.setItem(STORE_KEY, JSON.stringify(state));
+    } catch (e) {
+      console.warn('Could not save state', e);
+    }
+  }
+
+  /* ---------------- Audio, Haptics, Voice, WakeLock ---------------- */
+  let audioCtx = null;
+  function ensureAudio() {
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) audioCtx = new AC();
+    }
+    if (audioCtx && audioCtx.state === 'suspended') {
+      audioCtx.resume().catch(() => {});
+    }
+  }
+
+  function beep(freq = 880, dur = 0.12, gainVal = 0.18, delay = 0) {
+    if (!state.settings.sound) return;
+    try {
+      ensureAudio();
+      if (!audioCtx) return;
+      const now = audioCtx.currentTime + delay;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(gainVal, now + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + dur + 0.03);
+    } catch {}
+  }
+
+  function playCue(kind) {
+    if (kind === 'tick') {
+      beep(660, 0.08, 0.12);
+      vibrate([40]);
+    } else if (kind === 'switch') {
+      beep(784, 0.11, 0.18, 0);
+      beep(1046, 0.16, 0.18, 0.14);
+      vibrate([90, 60, 90]);
+    } else if (kind === 'jog') {
+      beep(880, 0.13, 0.22, 0);
+      beep(1174, 0.18, 0.22, 0.16);
+      vibrate([140, 70, 140]);
+    } else if (kind === 'walk') {
+      beep(659, 0.14, 0.18, 0);
+      beep(523, 0.18, 0.18, 0.16);
+      vibrate([100, 60, 100, 60, 100]);
+    } else if (kind === 'done') {
+      beep(523, 0.12, 0.18, 0);
+      beep(659, 0.12, 0.18, 0.13);
+      beep(784, 0.12, 0.18, 0.26);
+      beep(1046, 0.28, 0.22, 0.39);
+      vibrate([150, 80, 150, 80, 220]);
+    } else if (kind === 'rest_done') {
+      beep(932, 0.14, 0.22, 0);
+      beep(1174, 0.22, 0.22, 0.17);
+      vibrate([160, 80, 160]);
+    }
+  }
+
+  function vibrate(pattern) {
+    if (!state.settings.sound) return;
+    try {
+      if (navigator.vibrate) navigator.vibrate(pattern);
+    } catch {}
+  }
+
+  function speak(text) {
+    if (!state.settings.voice || !text) return;
+    try {
+      if (!('speechSynthesis' in window)) return;
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.rate = 0.98;
+      u.pitch = 1.0;
+      u.volume = 1.0;
+      window.speechSynthesis.speak(u);
+    } catch {}
+  }
+
+  let wakeLockSentinel = null;
+  async function updateWakeLock() {
+    if (!('wakeLock' in navigator)) return;
+    if (state.settings.wakeLock) {
+      if (wakeLockSentinel) return;
+      try {
+        wakeLockSentinel = await navigator.wakeLock.request('screen');
+        wakeLockSentinel.addEventListener('release', () => { wakeLockSentinel = null; });
+      } catch {}
+    } else if (wakeLockSentinel) {
+      try { await wakeLockSentinel.release(); } catch {}
+      wakeLockSentinel = null;
+    }
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && state.settings.wakeLock) updateWakeLock();
+  });
+
+  /* ---------------- Utility Helpers ---------------- */
+  function fmtTime(sec) {
+    const s = Math.max(0, Math.ceil(sec));
+    const m = Math.floor(s / 60);
+    const r = s % 60;
+    return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+  }
+
+  function todayKey(d = new Date()) {
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+
+  function esc(str) {
+    return String(str ?? '').replace(/[&<>"']/g, c => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[c]));
+  }
+
+  let toastTimer = null;
+  function toast(msg) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.classList.remove('hidden');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.add('hidden'), 2400);
+  }
+
+  function calcZone2() {
+    const age = Number(state.settings.age) || 48;
+    const rhr = Number(state.settings.restingHR) || 0;
+    const maxHR = Math.round(208 - 0.7 * age); // Tanaka formula (~174 at age 48)
+    if (rhr >= 35 && rhr <= 110) {
+      const hrr = maxHR - rhr;
+      return {
+        low: Math.round(rhr + hrr * 0.60),
+        high: Math.round(rhr + hrr * 0.70),
+        maxHR,
+        method: 'Karvonen 60–70% HRR'
+      };
+    }
+    return {
+      low: Math.round(maxHR * 0.60),
+      high: Math.round(maxHR * 0.72),
+      maxHR,
+      method: '60–72% est. max HR'
+    };
+  }
+
+  /* ---------------- Topbar Controls & Navigation ---------------- */
+  function syncTopbarIcons() {
+    const vt = document.getElementById('voiceToggle');
+    const st = document.getElementById('soundToggle');
+    const wt = document.getElementById('wakeToggle');
+    vt.classList.toggle('on', state.settings.voice);
+    vt.classList.toggle('off', !state.settings.voice);
+    document.getElementById('voiceIcon').textContent = state.settings.voice ? '🗣️' : '🤐';
+
+    st.classList.toggle('on', state.settings.sound);
+    st.classList.toggle('off', !state.settings.sound);
+    document.getElementById('soundIcon').textContent = state.settings.sound ? '🔔' : '🔕';
+
+    wt.classList.toggle('on', state.settings.wakeLock);
+    wt.classList.toggle('off', !state.settings.wakeLock);
+    document.getElementById('wakeIcon').textContent = state.settings.wakeLock ? '☀️' : '🌙';
+  }
+
+  document.getElementById('voiceToggle').addEventListener('click', () => {
+    state.settings.voice = !state.settings.voice;
+    saveState();
+    syncTopbarIcons();
+    toast(state.settings.voice ? 'Voice cues ON' : 'Voice cues OFF');
+    if (state.settings.voice) speak('Voice cues enabled');
+  });
+  document.getElementById('soundToggle').addEventListener('click', () => {
+    state.settings.sound = !state.settings.sound;
+    saveState();
+    syncTopbarIcons();
+    if (state.settings.sound) playCue('tick');
+    toast(state.settings.sound ? 'Beeps & vibrate ON' : 'Beeps & vibrate OFF');
+  });
+  document.getElementById('wakeToggle').addEventListener('click', () => {
+    state.settings.wakeLock = !state.settings.wakeLock;
+    saveState();
+    syncTopbarIcons();
+    updateWakeLock();
+    toast(state.settings.wakeLock ? 'Screen stays awake' : 'Screen sleep allowed');
+  });
+
+  function switchTab(tab) {
+    state.activeTab = tab;
+    saveState();
+    document.querySelectorAll('.tab-view').forEach(v => v.classList.remove('active'));
+    document.getElementById(`view-${tab}`).classList.add('active');
+    document.querySelectorAll('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+    renderTab(tab);
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }
+
+  document.querySelectorAll('.nav-item').forEach(btn => {
+    btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+  });
+
+  function renderTab(tab) {
+    if (tab === 'today') renderToday();
+    else if (tab === 'mobility') renderMobility();
+    else if (tab === 'gym') renderGym();
+    else if (tab === 'cardio') renderCardio();
+    else if (tab === 'guide') renderGuide();
+  }
+
+  /* ---------------- 1. TODAY VIEW ---------------- */
+  function getWeekStats() {
+    const now = new Date();
+    const dayOfWeek = (now.getDay() + 6) % 7; // Mon = 0
+    const monday = new Date(now);
+    monday.setHours(0, 0, 0, 0);
+    monday.setDate(now.getDate() - dayOfWeek);
+
+    const thisWeek = state.history.filter(h => new Date(h.dateISO) >= monday);
+    const gymCount = thisWeek.filter(h => h.type === 'gym').length;
+    const cardioCount = thisWeek.filter(h => h.type === 'cardio').length;
+    const mobDays = new Set(thisWeek.filter(h => h.type === 'mobility').map(h => h.dateISO.slice(0, 10))).size;
+
+    const doneDates = new Set(state.history.map(h => h.dateISO.slice(0, 10)));
+    return { gymCount, cardioCount, mobDays, doneDates };
+  }
+
+  function renderToday() {
+    const el = document.getElementById('view-today');
+    const dow = new Date().getDay();
+    const todaySched = DATA.weeklySchedule.find(s => s.day === dow) || DATA.weeklySchedule[0];
+    const stats = getWeekStats();
+    const todayStr = todayKey();
+    const todayMobDone = state.history.some(h => h.type === 'mobility' && h.dateISO.slice(0, 10) === todayStr);
+    const z2 = calcZone2();
+
+    const dayChips = DATA.weeklySchedule.map(s => {
+      const target = new Date();
+      const currIdx = (target.getDay() + 6) % 7;
+      const itemIdx = (s.day + 6) % 7;
+      target.setDate(target.getDate() + (itemIdx - currIdx));
+      const dKey = todayKey(target);
+      const isToday = s.day === dow;
+      const isDone = stats.doneDates.has(dKey);
+      const icon = s.type === 'gym' ? '🏋️' : s.type === 'cardio' ? '🏃' : '🧘';
+      return `<button class="day-chip ${isToday ? 'is-today' : ''} ${isDone ? 'done' : ''}" data-day-type="${s.type}" data-day-ref="${s.ref}">
+        <div class="d-short">${s.short}</div>
+        <div class="d-icon">${icon}</div>
+        <div class="d-dot"></div>
+      </button>`;
+    }).join('');
+
+    const primaryActionLabel = todaySched.type === 'gym'
+      ? `Start Gym ${todaySched.ref}`
+      : todaySched.type === 'cardio'
+        ? `Open Zone 2 Timer`
+        : `Start Daily Mobility`;
+
+    const lastLog = state.history[0];
+
+    el.innerHTML = `
+      <div class="card hero-card">
+        <div class="hero-eyebrow">${new Date().toLocaleDateString('en-SG', { weekday: 'long', day: 'numeric', month: 'short' })} · Today's Plan</div>
+        <h2 class="hero-title">${esc(todaySched.label)}</h2>
+        <p class="hero-sub">${esc(todaySched.mins)} · ${esc(todaySched.note)}</p>
+        <div class="btn-row">
+          <button class="btn primary" id="todayPrimaryBtn">${primaryActionLabel}</button>
+          <button class="btn secondary" id="todayDeskBtn">2-Min Desk Reset</button>
+        </div>
+      </div>
+
+      <div class="stats-row">
+        <div class="stat-pill">
+          <div class="stat-val">${stats.gymCount}<span class="muted">/3</span></div>
+          <div class="stat-lbl">Gym this wk</div>
+        </div>
+        <div class="stat-pill">
+          <div class="stat-val">${stats.cardioCount}<span class="muted">/3</span></div>
+          <div class="stat-lbl">Zone 2 wk</div>
+        </div>
+        <div class="stat-pill">
+          <div class="stat-val">${stats.mobDays}<span class="muted">/7</span></div>
+          <div class="stat-lbl">Mobility days</div>
+        </div>
+      </div>
+
+      <div class="section-head">
+        <h3 class="section-title">This Week</h3>
+        <span class="section-meta">Tap any day</span>
+      </div>
+      <div class="card" style="padding:10px;">
+        <div class="week-strip">${dayChips}</div>
+      </div>
+
+      <div class="section-head">
+        <h3 class="section-title">Quick Launch</h3>
+      </div>
+      <button class="action-row" data-launch="mobility:daily">
+        <div>
+          <div class="ar-title">Daily Mobility &amp; Relief</div>
+          <div class="ar-sub">9 gentle moves · ~13 min · neck, thoracic, hips</div>
+        </div>
+        <span class="badge ${todayMobDone ? 'green' : 'teal'}">${todayMobDone ? 'Done ✓' : 'Start'}</span>
+      </button>
+      <button class="action-row" data-launch="mobility:warmup">
+        <div>
+          <div class="ar-title">5-Min Gym Warm-Up</div>
+          <div class="ar-sub">Run right before lifting Days A, B, or C</div>
+        </div>
+        <span class="badge sky">5 min</span>
+      </button>
+      <button class="action-row" data-launch="gym:${state.gymDay}">
+        <div>
+          <div class="ar-title">Strength — Full Body ${state.gymDay}</div>
+          <div class="ar-sub">${esc(DATA.gymDays[state.gymDay].subtitle)}</div>
+        </div>
+        <span class="badge teal">RPE 6–7</span>
+      </button>
+      <button class="action-row" data-launch="cardio:${state.cardioPlanId}">
+        <div>
+          <div class="ar-title">Zone 2 Jog / Walk</div>
+          <div class="ar-sub">Est. HR ${z2.low}–${z2.high} bpm · Full-sentence talk test</div>
+        </div>
+        <span class="badge sky">Timer</span>
+      </button>
+
+      ${lastLog ? `
+        <div class="section-head">
+          <h3 class="section-title">Last Check-In</h3>
+          <button class="cue-toggle" id="goHistoryBtn">View all</button>
+        </div>
+        <div class="card" style="padding:12px 14px;">
+          <div class="hist-item" style="background:none;border:0;padding:0;margin:0;">
+            <div>
+              <div class="hist-title">${esc(lastLog.title)}</div>
+              <div class="hist-meta">${new Date(lastLog.dateISO).toLocaleString('en-SG', { dateStyle: 'medium', timeStyle: 'short' })}</div>
+              ${lastLog.note ? `<div class="hist-note">${esc(lastLog.note)}</div>` : ''}
+            </div>
+            <span class="badge ${lastLog.traffic}">${lastLog.traffic.toUpperCase()}</span>
+          </div>
+        </div>
+      ` : ''}
+    `;
+
+    el.querySelector('#todayPrimaryBtn').addEventListener('click', () => {
+      if (todaySched.type === 'gym') {
+        state.gymDay = todaySched.ref;
+        switchTab('gym');
+      } else if (todaySched.type === 'cardio') {
+        state.cardioPlanId = todaySched.ref;
+        switchTab('cardio');
+      } else {
+        state.mobilityMode = 'daily';
+        switchTab('mobility');
+      }
+    });
+    el.querySelector('#todayDeskBtn').addEventListener('click', () => {
+      state.mobilityMode = 'desk';
+      switchTab('mobility');
+    });
+    el.querySelectorAll('.day-chip').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const t = btn.dataset.dayType;
+        const r = btn.dataset.dayRef;
+        if (t === 'gym') { state.gymDay = r; switchTab('gym'); }
+        else if (t === 'cardio') { state.cardioPlanId = r; switchTab('cardio'); }
+        else { state.mobilityMode = 'daily'; switchTab('mobility'); }
+      });
+    });
+    el.querySelectorAll('.action-row').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const [tab, ref] = btn.dataset.launch.split(':');
+        if (tab === 'mobility') state.mobilityMode = ref;
+        if (tab === 'gym') state.gymDay = ref;
+        if (tab === 'cardio') state.cardioPlanId = ref;
+        switchTab(tab);
+      });
+    });
+    const gh = el.querySelector('#goHistoryBtn');
+    if (gh) gh.addEventListener('click', () => switchTab('guide'));
+  }
+
+  /* ---------------- 2. MOBILITY RUNNER ---------------- */
+  const mob = {
+    mode: null,
+    steps: [],      // flattened [{ exIdx, setIdx, side, kind: 'work'|'rest', duration, label, ex }]
+    idx: 0,
+    remaining: 0,
+    running: false,
+    endAt: 0,
+    lastSecSpoken: -1,
+    rafId: null
+  };
+
+  function buildMobSteps(mode) {
+    const routine = DATA.mobilityRoutines[mode];
+    const steps = [];
+    routine.exercises.forEach((ex, exIdx) => {
+      for (let s = 1; s <= ex.sets; s++) {
+        if (ex.sides === 'both') {
+          steps.push({ exIdx, setIdx: s, side: 'Left side', kind: 'work', duration: ex.duration, label: `${ex.name} · Left`, ex });
+          steps.push({ exIdx, setIdx: s, side: 'Switch sides', kind: 'prep', duration: 5, label: 'Switch to Right side', ex });
+          steps.push({ exIdx, setIdx: s, side: 'Right side', kind: 'work', duration: ex.duration, label: `${ex.name} · Right`, ex });
+        } else {
+          steps.push({ exIdx, setIdx: s, side: ex.sets > 1 ? `Set ${s}/${ex.sets}` : 'Single set', kind: 'work', duration: ex.duration, label: ex.name, ex });
+        }
+        const isLast = (exIdx === routine.exercises.length - 1 && s === ex.sets);
+        if (!isLast && ex.rest > 0) {
+          const nextName = s < ex.sets ? `Next: ${ex.name} (Set ${s + 1})` : `Next: ${routine.exercises[exIdx + 1].name}`;
+          steps.push({ exIdx, setIdx: s, side: nextName, kind: 'rest', duration: ex.rest, label: 'Rest / Reset', ex });
+        }
+      }
+    });
+    return steps;
+  }
+
+  function ensureMobLoaded(mode) {
+    if (mob.mode === mode && mob.steps.length) return;
+    stopMobTimer();
+    mob.mode = mode;
+    mob.steps = buildMobSteps(mode);
+    mob.idx = 0;
+    mob.remaining = mob.steps[0] ? mob.steps[0].duration : 0;
+    mob.lastSecSpoken = -1;
+  }
+
+  function stopMobTimer() {
+    mob.running = false;
+    clearInterval(mob.rafId);
+    mob.rafId = null;
+  }
+
+  function startMobStep(announce = true) {
+    const step = mob.steps[mob.idx];
+    if (!step) return;
+    mob.remaining = step.duration;
+    mob.endAt = Date.now() + step.duration * 1000;
+    mob.lastSecSpoken = -1;
+    if (announce) {
+      if (step.kind === 'work') {
+        playCue('switch');
+        const msg = step.side === 'Right side'
+          ? 'Switch to right side'
+          : step.ex.voiceStart || step.ex.name;
+        speak(step.side === 'Left side' ? `${msg}. Left side.` : msg);
+      } else if (step.kind === 'prep') {
+        playCue('tick');
+        speak('Switch to right side');
+      } else if (step.kind === 'rest') {
+        playCue('tick');
+        speak(step.side);
+      }
+    }
+  }
+
+  function toggleMobRun() {
+    ensureAudio();
+    updateWakeLock();
+    if (!mob.running) {
+      if (mob.idx >= mob.steps.length) {
+        mob.idx = 0;
+        mob.remaining = mob.steps[0].duration;
+      }
+      mob.running = true;
+      const fresh = Math.abs(mob.remaining - mob.steps[mob.idx].duration) < 0.05;
+      mob.endAt = Date.now() + mob.remaining * 1000;
+      if (fresh) {
+        const step = mob.steps[mob.idx];
+        playCue('switch');
+        speak(step.side === 'Left side' ? `${step.ex.voiceStart} Left side.` : (step.ex.voiceStart || step.label));
+      }
+      mob.rafId = setInterval(tickMob, 150);
+    } else {
+      mob.remaining = Math.max(0, (mob.endAt - Date.now()) / 1000);
+      stopMobTimer();
+    }
+    updateMobDOM();
+  }
+
+  function tickMob() {
+    if (!mob.running) return;
+    const left = (mob.endAt - Date.now()) / 1000;
+    const ceilLeft = Math.ceil(left);
+    if (ceilLeft <= 3 && ceilLeft >= 1 && ceilLeft !== mob.lastSecSpoken && mob.steps[mob.idx].duration >= 8) {
+      mob.lastSecSpoken = ceilLeft;
+      playCue('tick');
+    }
+    if (left <= 0) {
+      if (mob.idx + 1 < mob.steps.length) {
+        mob.idx++;
+        startMobStep(true);
+      } else {
+        stopMobTimer();
+        mob.remaining = 0;
+        playCue('done');
+        const routine = DATA.mobilityRoutines[mob.mode];
+        speak(`${routine.title} complete. Nice job.`);
+        openFinishModal({
+          type: 'mobility',
+          ref: mob.mode,
+          title: routine.title,
+          summary: `${routine.exercises.length} moves completed`
+        });
+      }
+      updateMobDOM();
+      return;
+    }
+    mob.remaining = left;
+    updateMobDOM();
+  }
+
+  function renderMobility() {
+    ensureMobLoaded(state.mobilityMode);
+    const el = document.getElementById('view-mobility');
+    const routine = DATA.mobilityRoutines[state.mobilityMode];
+
+    el.innerHTML = `
+      <div class="seg-bar">
+        <button class="seg-btn ${state.mobilityMode === 'daily' ? 'active' : ''}" data-mm="daily">Daily (13m)</button>
+        <button class="seg-btn ${state.mobilityMode === 'desk' ? 'active' : ''}" data-mm="desk">Desk Reset (2m)</button>
+        <button class="seg-btn ${state.mobilityMode === 'warmup' ? 'active' : ''}" data-mm="warmup">Gym Warm-Up</button>
+      </div>
+
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+          <div>
+            <div class="hero-eyebrow" id="mobRegion" style="margin-bottom:2px;"></div>
+            <h2 style="margin:0;font-size:19px;font-weight:800;" id="mobTitle"></h2>
+          </div>
+          <span class="badge teal" id="mobStepCounter"></span>
+        </div>
+
+        <div class="ring-wrap">
+          <svg viewBox="0 0 220 220" class="timer-ring">
+            <circle cx="110" cy="110" r="96" class="ring-bg"/>
+            <circle cx="110" cy="110" r="96" class="ring-fg" id="mobRingFg"/>
+          </svg>
+          <div class="ring-center">
+            <div class="ring-phase" id="mobPhase">READY</div>
+            <div class="ring-time" id="mobTime">00:00</div>
+            <div class="ring-sub" id="mobSide"></div>
+          </div>
+        </div>
+
+        <div class="runner-controls">
+          <button class="btn secondary" id="mobPrev">← Prev</button>
+          <button class="btn primary" id="mobPlay">Start</button>
+          <button class="btn secondary" id="mobNext">Next →</button>
+        </div>
+        <div class="btn-row" style="margin-top:8px;justify-content:space-between;">
+          <button class="btn ghost sm" id="mobPlus10">+10s</button>
+          <button class="btn ghost sm" id="mobReset">Reset Routine</button>
+          <button class="btn ghost sm" id="mobFinish">Log Done</button>
+        </div>
+
+        <div class="cue-box" id="mobCues"></div>
+      </div>
+
+      <div class="section-head">
+        <h3 class="section-title">Routine Sequence</h3>
+        <span class="section-meta">${routine.exercises.length} exercises</span>
+      </div>
+      <div id="mobQueue"></div>
+    `;
+
+    el.querySelectorAll('[data-mm]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.mobilityMode = btn.dataset.mm;
+        saveState();
+        renderMobility();
+      });
+    });
+
+    el.querySelector('#mobPlay').addEventListener('click', toggleMobRun);
+    el.querySelector('#mobPrev').addEventListener('click', () => {
+      if (mob.idx > 0) {
+        mob.idx--;
+        mob.remaining = mob.steps[mob.idx].duration;
+        if (mob.running) startMobStep(true);
+        updateMobDOM();
+      }
+    });
+    el.querySelector('#mobNext').addEventListener('click', () => {
+      if (mob.idx + 1 < mob.steps.length) {
+        mob.idx++;
+        mob.remaining = mob.steps[mob.idx].duration;
+        if (mob.running) startMobStep(true);
+        updateMobDOM();
+      }
+    });
+    el.querySelector('#mobPlus10').addEventListener('click', () => {
+      mob.remaining += 10;
+      if (mob.running) mob.endAt += 10000;
+      updateMobDOM();
+    });
+    el.querySelector('#mobReset').addEventListener('click', () => {
+      stopMobTimer();
+      mob.idx = 0;
+      mob.remaining = mob.steps[0].duration;
+      updateMobDOM();
+      toast('Routine reset');
+    });
+    el.querySelector('#mobFinish').addEventListener('click', () => {
+      stopMobTimer();
+      openFinishModal({
+        type: 'mobility',
+        ref: mob.mode,
+        title: routine.title,
+        summary: `${routine.exercises.length} moves logged`
+      });
+    });
+
+    updateMobDOM();
+  }
+
+  function updateMobDOM() {
+    if (state.activeTab !== 'mobility') return;
+    const step = mob.steps[mob.idx] || mob.steps[0];
+    if (!step) return;
+    const routine = DATA.mobilityRoutines[state.mobilityMode];
+    const ex = step.ex;
+
+    document.getElementById('mobRegion').textContent = step.kind === 'rest' ? 'Rest & Breathe' : ex.region;
+    document.getElementById('mobTitle').textContent = step.kind === 'rest' ? step.side : ex.name;
+    document.getElementById('mobStepCounter').textContent = `${step.exIdx + 1} / ${routine.exercises.length}`;
+    document.getElementById('mobPhase').textContent = step.kind === 'rest' ? 'REST' : step.kind === 'prep' ? 'SWITCH' : (mob.running ? 'HOLD / MOVE' : 'READY');
+    document.getElementById('mobTime').textContent = fmtTime(mob.remaining);
+    document.getElementById('mobSide').textContent = step.kind === 'work' ? `${step.side} · ${ex.repNote}` : step.side;
+    document.getElementById('mobPlay').textContent = mob.running ? 'Pause' : 'Start';
+
+    const ring = document.getElementById('mobRingFg');
+    const ratio = Math.max(0, Math.min(1, mob.remaining / step.duration));
+    ring.style.strokeDasharray = RING_CIRCUM.toFixed(2);
+    ring.style.strokeDashoffset = (RING_CIRCUM * (1 - ratio)).toFixed(2);
+    ring.className.baseVal = `ring-fg ${step.kind === 'rest' ? 'phase-rest' : step.kind === 'prep' ? 'phase-prep' : ''}`;
+
+    const cuesEl = document.getElementById('mobCues');
+    cuesEl.innerHTML = `
+      <ul class="cue-list">${ex.cues.map(c => `<li>${esc(c)}</li>`).join('')}</ul>
+      <div class="avoid-line">⚠️ ${esc(ex.avoid)}</div>
+    `;
+
+    const qEl = document.getElementById('mobQueue');
+    qEl.innerHTML = routine.exercises.map((item, i) => {
+      const status = i < step.exIdx ? 'done' : (i === step.exIdx ? 'current' : '');
+      const totalSets = `${item.sets}×${item.duration}s${item.sides === 'both' ? '/side' : ''}`;
+      return `<div class="queue-item ${status}" data-jump-ex="${i}">
+        <div class="qi-num">${status === 'done' ? '✓' : i + 1}</div>
+        <div class="qi-body">
+          <div class="qi-name">${esc(item.name)}</div>
+          <div class="qi-meta">${esc(item.region)} · ${totalSets}</div>
+        </div>
+      </div>`;
+    }).join('');
+    qEl.querySelectorAll('[data-jump-ex]').forEach(row => {
+      row.addEventListener('click', () => {
+        const targetEx = Number(row.dataset.jumpEx);
+        const found = mob.steps.findIndex(s => s.exIdx === targetEx && s.kind === 'work');
+        if (found >= 0) {
+          mob.idx = found;
+          mob.remaining = mob.steps[found].duration;
+          if (mob.running) startMobStep(true);
+          updateMobDOM();
+        }
+      });
+    });
+  }
+
+  /* ---------------- 3. GYM STRENGTH VIEW & REST DOCK ---------------- */
+  const rest = {
+    total: 0,
+    remaining: 0,
+    endAt: 0,
+    label: 'Rest Timer',
+    intervalId: null
+  };
+
+  function startRestTimer(seconds, label = 'Rest') {
+    rest.total = seconds;
+    rest.remaining = seconds;
+    rest.endAt = Date.now() + seconds * 1000;
+    rest.label = label;
+    clearInterval(rest.intervalId);
+    document.getElementById('restDock').classList.remove('hidden');
+    updateRestDock();
+    updateWakeLock();
+    rest.intervalId = setInterval(() => {
+      const left = (rest.endAt - Date.now()) / 1000;
+      if (left <= 0) {
+        clearInterval(rest.intervalId);
+        rest.intervalId = null;
+        document.getElementById('restDock').classList.add('hidden');
+        playCue('rest_done');
+        speak('Rest complete. Next set.');
+        toast('Rest complete — next set!');
+        return;
+      }
+      rest.remaining = left;
+      updateRestDock();
+    }, 200);
+  }
+
+  function updateRestDock() {
+    document.getElementById('restDockLabel').textContent = rest.label;
+    document.getElementById('restDockTime').textContent = fmtTime(rest.remaining);
+    const pct = rest.total > 0 ? Math.max(0, Math.min(100, (rest.remaining / rest.total) * 100)) : 0;
+    document.getElementById('restDockFill').style.width = `${pct}%`;
+  }
+
+  function stopRestTimer() {
+    clearInterval(rest.intervalId);
+    rest.intervalId = null;
+    document.getElementById('restDock').classList.add('hidden');
+  }
+
+  document.getElementById('restMinus15').addEventListener('click', () => {
+    rest.endAt -= 15000;
+    rest.remaining = Math.max(1, (rest.endAt - Date.now()) / 1000);
+    updateRestDock();
+  });
+  document.getElementById('restPlus15').addEventListener('click', () => {
+    rest.endAt += 15000;
+    rest.total = Math.max(rest.total, rest.remaining + 15);
+    rest.remaining = (rest.endAt - Date.now()) / 1000;
+    updateRestDock();
+  });
+  document.getElementById('restSkip').addEventListener('click', stopRestTimer);
+
+  function getGymRows(dayKey, ex) {
+    const bucket = state.activeGymSession[dayKey];
+    if (!bucket[ex.id] || bucket[ex.id].length !== ex.sets) {
+      const prevW = state.lastWeights[ex.id] ?? ex.defaultWeight ?? '';
+      const prevR = state.lastReps[ex.id] || [];
+      bucket[ex.id] = Array.from({ length: ex.sets }, (_, i) => ({
+        w: prevW,
+        r: prevR[i] ?? String(ex.repMin),
+        done: false
+      }));
+    }
+    return bucket[ex.id];
+  }
+
+  function renderGym() {
+    const el = document.getElementById('view-gym');
+    const dayKey = state.gymDay;
+    const day = DATA.gymDays[dayKey];
+
+    const totalSets = day.exercises.reduce((a, e) => a + e.sets, 0);
+    const doneSets = day.exercises.reduce((a, e) => {
+      const rows = getGymRows(dayKey, e);
+      return a + rows.filter(r => r.done).length;
+    }, 0);
+
+    el.innerHTML = `
+      <div class="seg-bar">
+        <button class="seg-btn ${dayKey === 'A' ? 'active' : ''}" data-gday="A">Day A</button>
+        <button class="seg-btn ${dayKey === 'B' ? 'active' : ''}" data-gday="B">Day B</button>
+        <button class="seg-btn ${dayKey === 'C' ? 'active' : ''}" data-gday="C">Day C</button>
+      </div>
+
+      <div class="card hero-card" style="padding:14px 15px;">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">
+          <div>
+            <div class="hero-eyebrow">${esc(day.rpeTarget)}</div>
+            <h2 class="hero-title" style="font-size:20px;">${esc(day.title)}</h2>
+            <p class="muted" style="margin-top:2px;">${doneSets} / ${totalSets} sets done</p>
+          </div>
+          <button class="btn secondary sm" id="gymWarmupBtn">5m Warm-Up</button>
+        </div>
+        <div style="height:6px;background:rgba(148,163,184,0.18);border-radius:99px;overflow:hidden;margin-top:12px;">
+          <div style="height:100%;width:${totalSets ? Math.round((doneSets / totalSets) * 100) : 0}%;background:linear-gradient(90deg,var(--accent),var(--green));transition:width 0.25s ease;"></div>
+        </div>
+      </div>
+
+      <div id="gymExercises"></div>
+
+      <div class="btn-row" style="margin-top:8px;">
+        <button class="btn primary full" id="gymFinishBtn">Finish &amp; Log Day ${dayKey}</button>
+        <button class="btn ghost full" id="gymResetSetsBtn">Clear Checkmarks for Day ${dayKey}</button>
+      </div>
+    `;
+
+    el.querySelectorAll('[data-gday]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.gymDay = btn.dataset.gday;
+        saveState();
+        renderGym();
+      });
+    });
+
+    el.querySelector('#gymWarmupBtn').addEventListener('click', () => {
+      state.mobilityMode = 'warmup';
+      switchTab('mobility');
+    });
+
+    const listEl = el.querySelector('#gymExercises');
+    day.exercises.forEach(ex => {
+      const rows = getGymRows(dayKey, ex);
+      const allDone = rows.every(r => r.done);
+      const cuesOpen = !!state.expandedCues[ex.id];
+      const progReady = !!state.progressionReady[ex.id];
+      const card = document.createElement('div');
+      card.className = `ex-card ${allDone ? 'completed' : ''}`;
+      card.innerHTML = `
+        <div class="ex-head">
+          <div>
+            <h3 class="ex-name">${esc(ex.name)}</h3>
+            <div class="ex-detail">${esc(ex.detail)}</div>
+          </div>
+          ${ex.timed ? `<button class="btn secondary sm" data-timed="${ex.id}">⏱ Timer</button>` : ''}
+        </div>
+        <div class="ex-tags">
+          <span class="badge teal">${ex.sets} × ${esc(ex.repRange)}</span>
+          <span class="badge sky">Rest ${ex.defaultRest}s</span>
+          <span class="badge yellow">RPE ${esc(ex.rpe)}</span>
+          ${state.lastWeights[ex.id] ? `<span class="badge green">Last: ${esc(state.lastWeights[ex.id])} kg</span>` : ''}
+        </div>
+        ${progReady ? `<div class="prog-hint">⬆️ Hit top of range cleanly last time — try +1–2.5 kg if feeling Green!</div>` : ''}
+        <button class="cue-toggle" data-cue-toggle="${ex.id}">${cuesOpen ? '▾ Hide spine form cues' : '▸ Show spine form cues & warnings'}</button>
+        ${cuesOpen ? `
+          <div class="cue-box">
+            <ul class="cue-list">${ex.cues.map(c => `<li>${esc(c)}</li>`).join('')}</ul>
+            <div class="avoid-line">⚠️ ${esc(ex.avoid)}</div>
+          </div>
+        ` : ''}
+        <div class="sets-table">
+          <div class="set-row set-row-hdr">
+            <div style="text-align:center;">Set</div>
+            <div style="text-align:center;">Weight (kg)</div>
+            <div style="text-align:center;">Reps / Sec</div>
+            <div style="text-align:center;">Done</div>
+          </div>
+          ${rows.map((r, i) => `
+            <div class="set-row">
+              <div class="set-num">${i + 1}</div>
+              <input class="set-input" type="text" inputmode="decimal" placeholder="kg/BW" value="${esc(r.w)}" data-ex="${ex.id}" data-si="${i}" data-field="w" aria-label="Set ${i + 1} weight" />
+              <input class="set-input" type="text" inputmode="numeric" placeholder="${ex.repMin}" value="${esc(r.r)}" data-ex="${ex.id}" data-si="${i}" data-field="r" aria-label="Set ${i + 1} reps" />
+              <button class="set-check ${r.done ? 'done' : ''}" data-check-ex="${ex.id}" data-check-si="${i}" aria-label="Complete set ${i + 1}">${r.done ? '✓' : '○'}</button>
+            </div>
+          `).join('')}
+        </div>
+      `;
+      listEl.appendChild(card);
+    });
+
+    listEl.querySelectorAll('[data-cue-toggle]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.cueToggle;
+        state.expandedCues[id] = !state.expandedCues[id];
+        saveState();
+        renderGym();
+      });
+    });
+
+    listEl.querySelectorAll('.set-input').forEach(inp => {
+      const syncInput = () => {
+        const exId = inp.dataset.ex;
+        const si = Number(inp.dataset.si);
+        const field = inp.dataset.field;
+        state.activeGymSession[dayKey][exId][si][field] = inp.value.trim();
+        if (field === 'w' && inp.value.trim() !== '') {
+          state.lastWeights[exId] = inp.value.trim();
+        }
+        saveState();
+      };
+      inp.addEventListener('input', syncInput);
+      inp.addEventListener('change', syncInput);
+    });
+
+    listEl.querySelectorAll('[data-check-ex]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        ensureAudio();
+        const exId = btn.dataset.checkEx;
+        const si = Number(btn.dataset.checkSi);
+        const ex = day.exercises.find(e => e.id === exId);
+        const row = state.activeGymSession[dayKey][exId][si];
+        row.done = !row.done;
+        if (row.w !== '') state.lastWeights[exId] = row.w;
+        saveState();
+        if (row.done) {
+          playCue('tick');
+          startRestTimer(ex.defaultRest, `Rest · ${ex.name.split(' ').slice(0, 2).join(' ')}`);
+        }
+        renderGym();
+      });
+    });
+
+    listEl.querySelectorAll('[data-timed]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const ex = day.exercises.find(e => e.id === btn.dataset.timed);
+        if (ex && ex.timed) openTimedModal(ex);
+      });
+    });
+
+    el.querySelector('#gymFinishBtn').addEventListener('click', () => {
+      const doneCount = day.exercises.reduce((a, e) => a + getGymRows(dayKey, e).filter(r => r.done).length, 0);
+      if (doneCount === 0) {
+        toast('Check off at least 1 set first');
+        return;
+      }
+      openFinishModal({
+        type: 'gym',
+        ref: dayKey,
+        title: `Gym — ${day.title}`,
+        summary: `${doneCount}/${totalSets} sets completed`,
+        onSaved: (traffic) => {
+          day.exercises.forEach(ex => {
+            const rows = getGymRows(dayKey, ex);
+            const completed = rows.filter(r => r.done);
+            if (completed.length > 0) {
+              state.lastReps[ex.id] = rows.map(r => r.r);
+              const hitTop = completed.length === ex.sets && completed.every(r => Number(r.r) >= ex.repMax);
+              state.progressionReady[ex.id] = (traffic === 'green' && hitTop);
+            }
+            // reset checkmarks for next session while keeping last weight/reps pre-filled
+            rows.forEach(r => { r.done = false; });
+          });
+          stopRestTimer();
+          saveState();
+          renderGym();
+        }
+      });
+    });
+
+    el.querySelector('#gymResetSetsBtn').addEventListener('click', () => {
+      day.exercises.forEach(ex => {
+        getGymRows(dayKey, ex).forEach(r => { r.done = false; });
+      });
+      saveState();
+      renderGym();
+      toast('Checkmarks cleared');
+    });
+  }
+
+  /* ---------------- Timed Hold Modal (for Planks, Bird Dog, Carries) ---------------- */
+  const tm = {
+    ex: null,
+    phases: [],
+    pIdx: 0,
+    remaining: 25,
+    running: false,
+    endAt: 0,
+    intervalId: null,
+    lastSpoken: -1
+  };
+
+  function openTimedModal(ex) {
+    stopTimedModal();
+    tm.ex = ex;
+    if (ex.timed.sides === 'both') {
+      tm.phases = [
+        { label: 'LEFT SIDE', duration: ex.timed.duration, kind: 'work' },
+        { label: 'SWITCH SIDES', duration: 6, kind: 'prep' },
+        { label: 'RIGHT SIDE', duration: ex.timed.duration, kind: 'work' }
+      ];
+    } else {
+      tm.phases = [{ label: 'WORK', duration: ex.timed.duration, kind: 'work' }];
+    }
+    tm.pIdx = 0;
+    tm.remaining = tm.phases[0].duration;
+    document.getElementById('tmEyebrow').textContent = ex.timed.label;
+    document.getElementById('tmTitle').textContent = ex.name;
+    document.getElementById('tmCueBox').innerHTML = `<div>${esc(ex.cues[0])}</div><div style="margin-top:5px;color:#fecdd3;font-size:12px;">⚠️ ${esc(ex.avoid)}</div>`;
+    document.getElementById('timerModal').classList.remove('hidden');
+    updateTimedModalDOM();
+  }
+
+  function stopTimedModal() {
+    tm.running = false;
+    clearInterval(tm.intervalId);
+    tm.intervalId = null;
+  }
+
+  function updateTimedModalDOM() {
+    const p = tm.phases[tm.pIdx] || tm.phases[0];
+    document.getElementById('tmPhase').textContent = p.label;
+    document.getElementById('tmTime').textContent = fmtTime(tm.remaining);
+    document.getElementById('tmSub').textContent = tm.phases.length > 1 ? `Phase ${tm.pIdx + 1}/${tm.phases.length}` : '';
+    document.getElementById('tmStartPause').textContent = tm.running ? 'Pause' : 'Start';
+    const ring = document.getElementById('tmRingFg');
+    const ratio = Math.max(0, Math.min(1, tm.remaining / p.duration));
+    ring.style.strokeDasharray = RING_CIRCUM.toFixed(2);
+    ring.style.strokeDashoffset = (RING_CIRCUM * (1 - ratio)).toFixed(2);
+    ring.className.baseVal = `ring-fg ${p.kind === 'prep' ? 'phase-prep' : ''}`;
+  }
+
+  document.getElementById('tmStartPause').addEventListener('click', () => {
+    ensureAudio();
+    updateWakeLock();
+    if (!tm.running) {
+      tm.running = true;
+      tm.endAt = Date.now() + tm.remaining * 1000;
+      tm.lastSpoken = -1;
+      if (Math.abs(tm.remaining - tm.phases[tm.pIdx].duration) < 0.1) {
+        playCue('switch');
+        speak(`Start ${tm.phases[tm.pIdx].label.toLowerCase()}`);
+      }
+      tm.intervalId = setInterval(() => {
+        const left = (tm.endAt - Date.now()) / 1000;
+        const ceilL = Math.ceil(left);
+        if (ceilL <= 3 && ceilL >= 1 && ceilL !== tm.lastSpoken) {
+          tm.lastSpoken = ceilL;
+          playCue('tick');
+        }
+        if (left <= 0) {
+          if (tm.pIdx + 1 < tm.phases.length) {
+            tm.pIdx++;
+            tm.remaining = tm.phases[tm.pIdx].duration;
+            tm.endAt = Date.now() + tm.remaining * 1000;
+            tm.lastSpoken = -1;
+            playCue('switch');
+            speak(tm.phases[tm.pIdx].label.toLowerCase());
+          } else {
+            stopTimedModal();
+            tm.remaining = 0;
+            playCue('done');
+            speak('Hold complete');
+          }
+          updateTimedModalDOM();
+          return;
+        }
+        tm.remaining = left;
+        updateTimedModalDOM();
+      }, 150);
+    } else {
+      tm.remaining = Math.max(0, (tm.endAt - Date.now()) / 1000);
+      stopTimedModal();
+    }
+    updateTimedModalDOM();
+  });
+
+  document.getElementById('tmAdjust').addEventListener('click', () => {
+    tm.remaining = Math.max(5, tm.remaining - 5);
+    if (tm.running) tm.endAt = Date.now() + tm.remaining * 1000;
+    updateTimedModalDOM();
+  });
+  document.getElementById('tmPlus').addEventListener('click', () => {
+    tm.remaining += 5;
+    if (tm.running) tm.endAt += 5000;
+    updateTimedModalDOM();
+  });
+  document.getElementById('tmReset').addEventListener('click', () => {
+    stopTimedModal();
+    tm.pIdx = 0;
+    tm.remaining = tm.phases[0].duration;
+    updateTimedModalDOM();
+  });
+  document.getElementById('tmClose').addEventListener('click', () => {
+    stopTimedModal();
+    document.getElementById('timerModal').classList.add('hidden');
+  });
+
+  /* ---------------- 4. ZONE 2 CARDIO TIMER ---------------- */
+  const cardio = {
+    planId: null,
+    segs: [],
+    idx: 0,
+    remaining: 0,
+    running: false,
+    endAt: 0,
+    lastSpoken: -1,
+    intervalId: null
+  };
+
+  function ensureCardioLoaded(planId) {
+    if (cardio.planId === planId && cardio.segs.length) return;
+    stopCardio();
+    const plan = DATA.cardioPlans.find(p => p.id === planId) || DATA.cardioPlans[0];
+    cardio.planId = plan.id;
+    cardio.segs = plan.segments;
+    cardio.idx = 0;
+    cardio.remaining = cardio.segs[0].duration;
+  }
+
+  function stopCardio() {
+    cardio.running = false;
+    clearInterval(cardio.intervalId);
+    cardio.intervalId = null;
+  }
+
+  function announceCardioSeg(seg) {
+    const mins = seg.duration >= 60 ? `${(seg.duration / 60).toFixed(seg.duration % 60 === 0 ? 0 : 1)} minutes` : `${seg.duration} seconds`;
+    if (seg.phase === 'jog') {
+      playCue('jog');
+      speak(`Easy jog, ${mins}. Short soft steps.`);
+    } else if (seg.phase === 'walk') {
+      playCue('walk');
+      speak(`Walk recovery, ${mins}. Check your breathing.`);
+    } else if (seg.phase === 'cooldown') {
+      playCue('walk');
+      speak(`Cool down walk, ${mins}.`);
+    } else {
+      playCue('switch');
+      speak(`Warm up walk, ${mins}.`);
+    }
+  }
+
+  function toggleCardio() {
+    ensureAudio();
+    updateWakeLock();
+    if (!cardio.running) {
+      if (cardio.idx >= cardio.segs.length) {
+        cardio.idx = 0;
+        cardio.remaining = cardio.segs[0].duration;
+      }
+      cardio.running = true;
+      const fresh = Math.abs(cardio.remaining - cardio.segs[cardio.idx].duration) < 0.05;
+      cardio.endAt = Date.now() + cardio.remaining * 1000;
+      cardio.lastSpoken = -1;
+      if (fresh) announceCardioSeg(cardio.segs[cardio.idx]);
+      cardio.intervalId = setInterval(() => {
+        const left = (cardio.endAt - Date.now()) / 1000;
+        const cLeft = Math.ceil(left);
+        if (cLeft <= 3 && cLeft >= 1 && cLeft !== cardio.lastSpoken) {
+          cardio.lastSpoken = cLeft;
+          playCue('tick');
+        }
+        if (left <= 0) {
+          if (cardio.idx + 1 < cardio.segs.length) {
+            cardio.idx++;
+            cardio.remaining = cardio.segs[cardio.idx].duration;
+            cardio.endAt = Date.now() + cardio.remaining * 1000;
+            cardio.lastSpoken = -1;
+            announceCardioSeg(cardio.segs[cardio.idx]);
+          } else {
+            stopCardio();
+            cardio.remaining = 0;
+            playCue('done');
+            const plan = DATA.cardioPlans.find(p => p.id === cardio.planId);
+            speak('Zone 2 session complete. Great work.');
+            openFinishModal({
+              type: 'cardio',
+              ref: plan.id,
+              title: `Zone 2 — ${plan.title}`,
+              summary: plan.summary
+            });
+          }
+          updateCardioDOM();
+          return;
+        }
+        cardio.remaining = left;
+        updateCardioDOM();
+      }, 200);
+    } else {
+      cardio.remaining = Math.max(0, (cardio.endAt - Date.now()) / 1000);
+      stopCardio();
+    }
+    updateCardioDOM();
+  }
+
+  function renderCardio() {
+    ensureCardioLoaded(state.cardioPlanId);
+    const el = document.getElementById('view-cardio');
+    const plan = DATA.cardioPlans.find(p => p.id === state.cardioPlanId) || DATA.cardioPlans[0];
+    const z2 = calcZone2();
+
+    el.innerHTML = `
+      <div class="seg-bar">
+        ${DATA.cardioPlans.map(p => `<button class="seg-btn ${p.id === plan.id ? 'active' : ''}" data-cp="${p.id}">${esc(p.label)}</button>`).join('')}
+      </div>
+
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+          <div>
+            <div class="hero-eyebrow" style="margin-bottom:2px;">${esc(plan.label)}</div>
+            <h2 style="margin:0;font-size:19px;font-weight:800;">${esc(plan.title)}</h2>
+            <p class="muted" style="margin-top:2px;">${esc(plan.summary)}</p>
+          </div>
+        </div>
+
+        <div class="seg-strip" id="cardioStrip"></div>
+
+        <div class="ring-wrap">
+          <svg viewBox="0 0 220 220" class="timer-ring">
+            <circle cx="110" cy="110" r="96" class="ring-bg"/>
+            <circle cx="110" cy="110" r="96" class="ring-fg" id="cardioRingFg"/>
+          </svg>
+          <div class="ring-center">
+            <div class="ring-phase" id="cardioPhase">READY</div>
+            <div class="ring-time" id="cardioTime">00:00</div>
+            <div class="ring-sub" id="cardioNext"></div>
+          </div>
+        </div>
+
+        <div class="runner-controls">
+          <button class="btn secondary" id="cardioPrev">← Prev</button>
+          <button class="btn primary jog" id="cardioPlay">Start</button>
+          <button class="btn secondary" id="cardioNextBtn">Next →</button>
+        </div>
+        <div class="btn-row" style="margin-top:8px;justify-content:space-between;">
+          <button class="btn ghost sm" id="cardioReset">Reset</button>
+          <button class="btn danger sm" id="cardioTingling">⚠️ Tingling → Walk</button>
+          <button class="btn ghost sm" id="cardioLog">Log Done</button>
+        </div>
+
+        <div class="cue-box" id="cardioCue"></div>
+      </div>
+
+      <div class="card">
+        <div class="hero-eyebrow">Your Zone 2 Target (Age ${state.settings.age})</div>
+        <div style="display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:8px;">
+          <div style="font-size:28px;font-weight:800;color:var(--sky);">${z2.low}–${z2.high} <span style="font-size:14px;color:var(--text-dim);font-weight:600;">bpm</span></div>
+          <span class="badge sky">${esc(z2.method)}</span>
+        </div>
+        <p class="muted" style="margin-bottom:10px;"><strong>Talk Test wins over numbers:</strong> You should be able to speak in full, relaxed sentences and breathe mostly through your nose.</p>
+        <div class="hr-grid">
+          <div>
+            <label class="field-label" for="rhrInput">Resting HR (optional)</label>
+            <input id="rhrInput" class="input" type="number" inputmode="numeric" min="35" max="110" value="${state.settings.restingHR}" />
+          </div>
+          <div>
+            <label class="field-label" for="ageInput">Age</label>
+            <input id="ageInput" class="input" type="number" inputmode="numeric" min="18" max="90" value="${state.settings.age}" />
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="hero-eyebrow">Spine-Safe Jogging Cues</div>
+        <ul class="cue-list" style="margin-top:6px;">
+          ${DATA.jogTips.map(t => `<li>${esc(t)}</li>`).join('')}
+        </ul>
+      </div>
+    `;
+
+    el.querySelectorAll('[data-cp]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.cardioPlanId = btn.dataset.cp;
+        saveState();
+        renderCardio();
+      });
+    });
+    el.querySelector('#cardioPlay').addEventListener('click', toggleCardio);
+    el.querySelector('#cardioPrev').addEventListener('click', () => {
+      if (cardio.idx > 0) {
+        cardio.idx--;
+        cardio.remaining = cardio.segs[cardio.idx].duration;
+        if (cardio.running) { cardio.endAt = Date.now() + cardio.remaining * 1000; announceCardioSeg(cardio.segs[cardio.idx]); }
+        updateCardioDOM();
+      }
+    });
+    el.querySelector('#cardioNextBtn').addEventListener('click', () => {
+      if (cardio.idx + 1 < cardio.segs.length) {
+        cardio.idx++;
+        cardio.remaining = cardio.segs[cardio.idx].duration;
+        if (cardio.running) { cardio.endAt = Date.now() + cardio.remaining * 1000; announceCardioSeg(cardio.segs[cardio.idx]); }
+        updateCardioDOM();
+      }
+    });
+    el.querySelector('#cardioReset').addEventListener('click', () => {
+      stopCardio();
+      cardio.idx = 0;
+      cardio.remaining = cardio.segs[0].duration;
+      updateCardioDOM();
+      toast('Timer reset');
+    });
+    el.querySelector('#cardioTingling').addEventListener('click', () => {
+      stopCardio();
+      state.cardioPlanId = 'yellow';
+      saveState();
+      playCue('walk');
+      speak('Switching to easy walk. Check your right shin and ankle.');
+      toast('Switched to Low-Impact Walk Swap');
+      renderCardio();
+    });
+    el.querySelector('#cardioLog').addEventListener('click', () => {
+      stopCardio();
+      openFinishModal({
+        type: 'cardio',
+        ref: plan.id,
+        title: `Zone 2 — ${plan.title}`,
+        summary: plan.summary
+      });
+    });
+
+    el.querySelector('#rhrInput').addEventListener('change', (e) => {
+      state.settings.restingHR = Number(e.target.value) || 0;
+      saveState();
+      renderCardio();
+    });
+    el.querySelector('#ageInput').addEventListener('change', (e) => {
+      state.settings.age = Math.max(18, Math.min(90, Number(e.target.value) || 48));
+      saveState();
+      renderCardio();
+    });
+
+    updateCardioDOM();
+  }
+
+  function updateCardioDOM() {
+    if (state.activeTab !== 'cardio') return;
+    const seg = cardio.segs[cardio.idx] || cardio.segs[0];
+    const nextSeg = cardio.segs[cardio.idx + 1];
+    const totalLeft = cardio.remaining + cardio.segs.slice(cardio.idx + 1).reduce((a, s) => a + s.duration, 0);
+
+    document.getElementById('cardioPhase').textContent = seg.label.toUpperCase();
+    document.getElementById('cardioTime').textContent = fmtTime(cardio.remaining);
+    document.getElementById('cardioNext').textContent = `Total left ${fmtTime(totalLeft)}${nextSeg ? ` · Next: ${nextSeg.phase.toUpperCase()}` : ''}`;
+    document.getElementById('cardioPlay').textContent = cardio.running ? 'Pause' : 'Start';
+
+    const ring = document.getElementById('cardioRingFg');
+    const ratio = Math.max(0, Math.min(1, cardio.remaining / seg.duration));
+    ring.style.strokeDasharray = RING_CIRCUM.toFixed(2);
+    ring.style.strokeDashoffset = (RING_CIRCUM * (1 - ratio)).toFixed(2);
+    ring.className.baseVal = `ring-fg phase-${seg.phase}`;
+
+    document.getElementById('cardioCue').innerHTML = `
+      <div style="font-size:13px;color:var(--text-soft);">${esc(seg.cue)}</div>
+    `;
+
+    const totalAll = cardio.segs.reduce((a, s) => a + s.duration, 0);
+    document.getElementById('cardioStrip').innerHTML = cardio.segs.map((s, i) => {
+      const w = (s.duration / totalAll) * 100;
+      const cls = i < cardio.idx ? 'done' : (i === cardio.idx ? 'active' : '');
+      return `<div class="seg-block phase-${s.phase} ${cls}" style="width:${w.toFixed(2)}%;"></div>`;
+    }).join('');
+  }
+
+  /* ---------------- 5. GUIDE & HISTORY VIEW ---------------- */
+  function renderGuide() {
+    const el = document.getElementById('view-guide');
+    el.innerHTML = `
+      <div class="section-head">
+        <h3 class="section-title">Traffic-Light Symptom Rule</h3>
+      </div>
+      ${DATA.safety.traffic.map(t => `
+        <div class="tl-card ${t.level}">
+          <strong>${esc(t.title)}</strong>
+          <p>${esc(t.desc)}</p>
+        </div>
+      `).join('')}
+
+      <div class="card">
+        <div class="hero-eyebrow" style="color:var(--red);">Movements to Skip (For Now)</div>
+        <div class="small" style="font-weight:700;margin:6px 0 4px;">Neck (C3–C7):</div>
+        <ul class="cue-list">${DATA.safety.skipNeck.map(i => `<li>${esc(i)}</li>`).join('')}</ul>
+        <div class="small" style="font-weight:700;margin:10px 0 4px;">Lower Back (L4–5 &amp; L3–4):</div>
+        <ul class="cue-list">${DATA.safety.skipBack.map(i => `<li>${esc(i)}</li>`).join('')}</ul>
+        <div class="avoid-line" style="margin-top:10px;">🚨 ${esc(DATA.safety.redFlags)}</div>
+      </div>
+
+      <div class="section-head">
+        <h3 class="section-title">Workout History</h3>
+        <span class="section-meta">${state.history.length} entries</span>
+      </div>
+      <div class="card">
+        ${state.history.length === 0
+          ? `<p class="muted">No logged sessions yet. Finish a mobility, gym, or Zone 2 session to track Green/Yellow/Red trends here.</p>`
+          : state.history.slice(0, 25).map(h => `
+            <div class="hist-item">
+              <div>
+                <div class="hist-title">${esc(h.title)}</div>
+                <div class="hist-meta">${new Date(h.dateISO).toLocaleString('en-SG', { dateStyle: 'medium', timeStyle: 'short' })} · ${esc(h.summary || '')}</div>
+                ${h.note ? `<div class="hist-note">${esc(h.note)}</div>` : ''}
+              </div>
+              <span class="badge ${h.traffic}">${h.traffic.toUpperCase()}</span>
+            </div>
+          `).join('')}
+      </div>
+
+      <div class="section-head">
+        <h3 class="section-title">Data &amp; Backup</h3>
+      </div>
+      <div class="card">
+        <p class="muted" style="margin-bottom:10px;">All weights, settings, and logs stay 100% private on your Pixel 9a (offline-capable).</p>
+        <div class="btn-row">
+          <button class="btn secondary sm" id="exportBtn">Export JSON</button>
+          <button class="btn secondary sm" id="importBtn">Import JSON</button>
+          <button class="btn danger sm" id="clearDataBtn">Reset All Data</button>
+          <input type="file" id="importFile" accept="application/json" class="hidden" />
+        </div>
+      </div>
+
+      <div class="card" style="text-align:center;">
+        <div class="small muted">SpineFit v1.0 · Offline PWA · Built for Pixel 9a</div>
+      </div>
+    `;
+
+    el.querySelector('#exportBtn').addEventListener('click', () => {
+      const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `spinefit-backup-${todayKey()}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      toast('Backup downloaded');
+    });
+
+    el.querySelector('#importBtn').addEventListener('click', () => el.querySelector('#importFile').click());
+    el.querySelector('#importFile').addEventListener('change', (e) => {
+      const f = e.target.files[0];
+      if (!f) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(reader.result);
+          localStorage.setItem(STORE_KEY, JSON.stringify(parsed));
+          state = loadState();
+          syncTopbarIcons();
+          renderGuide();
+          toast('Backup restored!');
+        } catch {
+          toast('Invalid backup file');
+        }
+      };
+      reader.readAsText(f);
+    });
+
+    el.querySelector('#clearDataBtn').addEventListener('click', () => {
+      if (!confirm('Clear all saved weights, logs, and settings?')) return;
+      localStorage.removeItem(STORE_KEY);
+      state = defaultState();
+      syncTopbarIcons();
+      renderGuide();
+      toast('Data cleared');
+    });
+  }
+
+  /* ---------------- Finish / Traffic-Light Modal ---------------- */
+  let pendingFinish = null;
+  let selectedTraffic = 'green';
+
+  function openFinishModal(payload) {
+    pendingFinish = payload;
+    selectedTraffic = 'green';
+    document.getElementById('fmTitle').textContent = payload.title;
+    document.getElementById('fmNotes').value = '';
+    document.querySelectorAll('#fmTraffic .tp-btn').forEach(b => {
+      b.classList.toggle('selected', b.dataset.level === 'green');
+    });
+    document.getElementById('finishModal').classList.remove('hidden');
+  }
+
+  document.querySelectorAll('#fmTraffic .tp-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      selectedTraffic = btn.dataset.level;
+      document.querySelectorAll('#fmTraffic .tp-btn').forEach(b => b.classList.toggle('selected', b === btn));
+    });
+  });
+
+  document.getElementById('fmClose').addEventListener('click', () => {
+    document.getElementById('finishModal').classList.add('hidden');
+    pendingFinish = null;
+  });
+
+  document.getElementById('fmSave').addEventListener('click', () => {
+    if (!pendingFinish) return;
+    state.history.unshift({
+      id: Date.now().toString(36),
+      dateISO: new Date().toISOString(),
+      type: pendingFinish.type,
+      ref: pendingFinish.ref,
+      title: pendingFinish.title,
+      summary: pendingFinish.summary || '',
+      traffic: selectedTraffic,
+      note: document.getElementById('fmNotes').value.trim()
+    });
+    if (pendingFinish.onSaved) pendingFinish.onSaved(selectedTraffic);
+    saveState();
+    document.getElementById('finishModal').classList.add('hidden');
+    toast(selectedTraffic === 'green' ? 'Logged (Green) ✓' : selectedTraffic === 'yellow' ? 'Logged (Yellow) — ease off next time' : 'Logged (Red) — rest & monitor');
+    pendingFinish = null;
+    if (state.activeTab === 'today') renderToday();
+  });
+
+  /* ---------------- Service Worker & Init ---------------- */
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    });
+  }
+
+  syncTopbarIcons();
+  switchTab(state.activeTab || 'today');
+})();
