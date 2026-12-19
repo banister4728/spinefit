@@ -366,16 +366,16 @@
       <button class="action-row" data-launch="mobility:daily">
         <div>
           <div class="ar-title">Daily Mobility &amp; Relief</div>
-          <div class="ar-sub">9 gentle moves · ~13 min · neck, thoracic, hips</div>
+          <div class="ar-sub">9 voice-paced moves · ~${routineMinutes('daily')} min · neck, thoracic, hips</div>
         </div>
         <span class="badge ${todayMobDone ? 'green' : 'teal'}">${todayMobDone ? 'Done ✓' : 'Start'}</span>
       </button>
       <button class="action-row" data-launch="mobility:warmup">
         <div>
-          <div class="ar-title">5-Min Gym Warm-Up</div>
+          <div class="ar-title">Gym Warm-Up</div>
           <div class="ar-sub">Run right before lifting Days A, B, or C</div>
         </div>
-        <span class="badge sky">5 min</span>
+        <span class="badge sky">${routineMinutes('warmup')} min</span>
       </button>
       <button class="action-row" data-launch="gym:${state.gymDay}">
         <div>
@@ -451,31 +451,48 @@
   /* ---------------- 2. MOBILITY RUNNER ---------------- */
   const mob = {
     mode: null,
-    steps: [],      // flattened [{ exIdx, setIdx, side, kind: 'work'|'rest', duration, label, ex }]
+    steps: [],      // flattened [{ exIdx, setIdx, side, kind: 'prep'|'work'|'rest', duration, label, ex, introText }]
     idx: 0,
     remaining: 0,
     running: false,
     endAt: 0,
     lastSecSpoken: -1,
+    lastPaceKey: '',
+    paceLabel: '',
+    paceTone: 'idle',
     rafId: null
   };
+
+  function routineMinutes(mode) {
+    const steps = buildMobSteps(mode);
+    const total = steps.reduce((a, s) => a + s.duration, 0);
+    return Math.max(1, Math.round(total / 60));
+  }
 
   function buildMobSteps(mode) {
     const routine = DATA.mobilityRoutines[mode];
     const steps = [];
     routine.exercises.forEach((ex, exIdx) => {
       for (let s = 1; s <= ex.sets; s++) {
+        if (exIdx === 0 && s === 1) {
+          const intro = ex.sides === 'both' ? `${ex.voiceStart || ex.name} Left side.` : (ex.voiceStart || ex.name);
+          steps.push({ exIdx, setIdx: s, side: ex.sides === 'both' ? 'Get ready · Left side' : 'Get ready', kind: 'prep', duration: 4, label: 'Get Ready', ex, introText: intro });
+        }
         if (ex.sides === 'both') {
           steps.push({ exIdx, setIdx: s, side: 'Left side', kind: 'work', duration: ex.duration, label: `${ex.name} · Left`, ex });
-          steps.push({ exIdx, setIdx: s, side: 'Switch sides', kind: 'prep', duration: 5, label: 'Switch to Right side', ex });
+          steps.push({ exIdx, setIdx: s, side: 'Switch sides', kind: 'prep', duration: 5, label: 'Switch to Right side', ex, introText: 'Switch to right side.' });
           steps.push({ exIdx, setIdx: s, side: 'Right side', kind: 'work', duration: ex.duration, label: `${ex.name} · Right`, ex });
         } else {
           steps.push({ exIdx, setIdx: s, side: ex.sets > 1 ? `Set ${s}/${ex.sets}` : 'Single set', kind: 'work', duration: ex.duration, label: ex.name, ex });
         }
         const isLast = (exIdx === routine.exercises.length - 1 && s === ex.sets);
         if (!isLast && ex.rest > 0) {
-          const nextName = s < ex.sets ? `Next: ${ex.name} (Set ${s + 1})` : `Next: ${routine.exercises[exIdx + 1].name}`;
-          steps.push({ exIdx, setIdx: s, side: nextName, kind: 'rest', duration: ex.rest, label: 'Rest / Reset', ex });
+          const nextEx = s < ex.sets ? ex : routine.exercises[exIdx + 1];
+          const nextName = s < ex.sets ? `Next: ${ex.name} (Set ${s + 1})` : `Next: ${nextEx.name}`;
+          const restIntro = s < ex.sets
+            ? `Rest. Set ${s + 1} next${nextEx.sides === 'both' ? ', left side' : ''}.`
+            : `Rest. Next: ${nextEx.voiceStart || nextEx.name}`;
+          steps.push({ exIdx, setIdx: s, side: nextName, kind: 'rest', duration: ex.rest, label: 'Rest / Reset', ex, introText: restIntro });
         }
       }
     });
@@ -490,6 +507,9 @@
     mob.idx = 0;
     mob.remaining = mob.steps[0] ? mob.steps[0].duration : 0;
     mob.lastSecSpoken = -1;
+    mob.lastPaceKey = '';
+    mob.paceLabel = '';
+    mob.paceTone = 'idle';
   }
 
   function stopMobTimer() {
@@ -498,25 +518,107 @@
     mob.rafId = null;
   }
 
+  function getActivePace(step, elapsed) {
+    if (!step || step.kind !== 'work' || !step.ex || !step.ex.pacing) return null;
+    const p = step.ex.pacing;
+    if (p.type === 'reps') {
+      const repIdx = Math.min(p.count - 1, Math.max(0, Math.floor(elapsed / p.cycleSec)));
+      const inRep = elapsed - repIdx * p.cycleSec;
+      let cueIdx = 0;
+      for (let i = 0; i < p.cues.length; i++) {
+        if (inRep >= p.cues[i].at) cueIdx = i;
+      }
+      const cue = p.cues[cueIdx];
+      const unit = p.unit || 'Rep';
+      const spoken = cueIdx === 0
+        ? `${repIdx + 1}, ${cue.text}`
+        : cue.text;
+      return {
+        key: `${mob.idx}-r${repIdx}-c${cueIdx}`,
+        spoken,
+        label: `${cue.label} · ${unit} ${repIdx + 1}/${p.count}`,
+        tone: cueIdx === 0 ? 'work' : 'relax',
+        isPrimary: cueIdx === 0
+      };
+    }
+    if (p.type === 'hold') {
+      const half = step.duration / 2;
+      if (elapsed >= half && p.midText) {
+        return {
+          key: `${mob.idx}-mid`,
+          spoken: p.midText,
+          label: `HALFWAY · ${step.side.toUpperCase()}`,
+          tone: 'relax',
+          isPrimary: false,
+          soft: true
+        };
+      }
+      return {
+        key: `${mob.idx}-hold-start`,
+        spoken: '',
+        label: `HOLD · ${step.side.toUpperCase()}`,
+        tone: 'work',
+        isPrimary: false,
+        silent: true
+      };
+    }
+    return null;
+  }
+
+  function fireMobPaceCue(step, elapsed) {
+    const pace = getActivePace(step, elapsed);
+    if (!pace) {
+      mob.paceLabel = step.kind === 'prep' ? step.side.toUpperCase() : step.kind === 'rest' ? 'BREATHE & RESET' : '';
+      mob.paceTone = step.kind === 'prep' ? 'prep' : 'idle';
+      return;
+    }
+    mob.paceLabel = pace.label;
+    mob.paceTone = pace.tone;
+    if (pace.key !== mob.lastPaceKey) {
+      mob.lastPaceKey = pace.key;
+      if (pace.silent || !pace.spoken) return;
+      if (pace.isPrimary) {
+        beep(740, 0.06, 0.09);
+      } else if (pace.soft) {
+        beep(587, 0.08, 0.08);
+      }
+      speak(pace.spoken);
+    }
+  }
+
   function startMobStep(announce = true) {
     const step = mob.steps[mob.idx];
     if (!step) return;
     mob.remaining = step.duration;
     mob.endAt = Date.now() + step.duration * 1000;
     mob.lastSecSpoken = -1;
-    if (announce) {
-      if (step.kind === 'work') {
+    mob.lastPaceKey = '';
+    if (step.kind === 'work') {
+      if (announce) {
         playCue('switch');
-        const msg = step.side === 'Right side'
-          ? 'Switch to right side'
-          : step.ex.voiceStart || step.ex.name;
-        speak(step.side === 'Left side' ? `${msg}. Left side.` : msg);
-      } else if (step.kind === 'prep') {
+        const hasRepPacing = step.ex.pacing && step.ex.pacing.type === 'reps';
+        if (hasRepPacing) {
+          fireMobPaceCue(step, 0);
+        } else {
+          speak(step.side === 'Right side' ? 'Right side. Hold.' : 'Begin hold.');
+          fireMobPaceCue(step, 0);
+        }
+      } else {
+        fireMobPaceCue(step, 0);
+      }
+    } else if (step.kind === 'prep') {
+      mob.paceLabel = step.side.toUpperCase();
+      mob.paceTone = 'prep';
+      if (announce) {
         playCue('tick');
-        speak('Switch to right side');
-      } else if (step.kind === 'rest') {
+        speak(step.introText || step.label);
+      }
+    } else if (step.kind === 'rest') {
+      mob.paceLabel = 'BREATHE & RESET';
+      mob.paceTone = 'idle';
+      if (announce) {
         playCue('tick');
-        speak(step.side);
+        speak(step.introText || step.side);
       }
     }
   }
@@ -528,31 +630,32 @@
       if (mob.idx >= mob.steps.length) {
         mob.idx = 0;
         mob.remaining = mob.steps[0].duration;
+        mob.lastPaceKey = '';
       }
       mob.running = true;
-      const fresh = Math.abs(mob.remaining - mob.steps[mob.idx].duration) < 0.05;
+      const step = mob.steps[mob.idx];
+      const fresh = Math.abs(mob.remaining - step.duration) < 0.05;
       mob.endAt = Date.now() + mob.remaining * 1000;
       if (fresh) {
-        const step = mob.steps[mob.idx];
-        playCue('switch');
-        speak(step.side === 'Left side' ? `${step.ex.voiceStart} Left side.` : (step.ex.voiceStart || step.label));
+        startMobStep(true);
+      } else {
+        const elapsed = step.duration - mob.remaining;
+        fireMobPaceCue(step, elapsed);
       }
-      mob.rafId = setInterval(tickMob, 150);
+      mob.rafId = setInterval(tickMob, 120);
     } else {
       mob.remaining = Math.max(0, (mob.endAt - Date.now()) / 1000);
       stopMobTimer();
+      try { window.speechSynthesis && window.speechSynthesis.cancel(); } catch {}
     }
     updateMobDOM();
   }
 
   function tickMob() {
     if (!mob.running) return;
+    const step = mob.steps[mob.idx];
     const left = (mob.endAt - Date.now()) / 1000;
     const ceilLeft = Math.ceil(left);
-    if (ceilLeft <= 3 && ceilLeft >= 1 && ceilLeft !== mob.lastSecSpoken && mob.steps[mob.idx].duration >= 8) {
-      mob.lastSecSpoken = ceilLeft;
-      playCue('tick');
-    }
     if (left <= 0) {
       if (mob.idx + 1 < mob.steps.length) {
         mob.idx++;
@@ -560,6 +663,8 @@
       } else {
         stopMobTimer();
         mob.remaining = 0;
+        mob.paceLabel = 'COMPLETE ✓';
+        mob.paceTone = 'relax';
         playCue('done');
         const routine = DATA.mobilityRoutines[mob.mode];
         speak(`${routine.title} complete. Nice job.`);
@@ -574,6 +679,15 @@
       return;
     }
     mob.remaining = left;
+    const elapsed = Math.max(0, step.duration - left);
+    if (step.kind === 'work') {
+      fireMobPaceCue(step, elapsed);
+    }
+    const isHold = !step.ex.pacing || step.ex.pacing.type !== 'reps';
+    if (ceilLeft <= 3 && ceilLeft >= 1 && ceilLeft !== mob.lastSecSpoken && step.duration >= 8 && (step.kind !== 'work' || isHold)) {
+      mob.lastSecSpoken = ceilLeft;
+      playCue('tick');
+    }
     updateMobDOM();
   }
 
@@ -584,9 +698,9 @@
 
     el.innerHTML = `
       <div class="seg-bar">
-        <button class="seg-btn ${state.mobilityMode === 'daily' ? 'active' : ''}" data-mm="daily">Daily (13m)</button>
-        <button class="seg-btn ${state.mobilityMode === 'desk' ? 'active' : ''}" data-mm="desk">Desk Reset (2m)</button>
-        <button class="seg-btn ${state.mobilityMode === 'warmup' ? 'active' : ''}" data-mm="warmup">Gym Warm-Up</button>
+        <button class="seg-btn ${state.mobilityMode === 'daily' ? 'active' : ''}" data-mm="daily">Daily (${routineMinutes('daily')}m)</button>
+        <button class="seg-btn ${state.mobilityMode === 'desk' ? 'active' : ''}" data-mm="desk">Desk Reset (${routineMinutes('desk')}m)</button>
+        <button class="seg-btn ${state.mobilityMode === 'warmup' ? 'active' : ''}" data-mm="warmup">Warm-Up (${routineMinutes('warmup')}m)</button>
       </div>
 
       <div class="card">
@@ -609,6 +723,8 @@
             <div class="ring-sub" id="mobSide"></div>
           </div>
         </div>
+
+        <div class="pace-banner idle" id="mobPaceBanner">Tap Start for voice-paced cues</div>
 
         <div class="runner-controls">
           <button class="btn secondary" id="mobPrev">← Prev</button>
@@ -644,7 +760,9 @@
       if (mob.idx > 0) {
         mob.idx--;
         mob.remaining = mob.steps[mob.idx].duration;
+        mob.lastPaceKey = '';
         if (mob.running) startMobStep(true);
+        else { mob.paceLabel = ''; mob.paceTone = 'idle'; }
         updateMobDOM();
       }
     });
@@ -652,7 +770,9 @@
       if (mob.idx + 1 < mob.steps.length) {
         mob.idx++;
         mob.remaining = mob.steps[mob.idx].duration;
+        mob.lastPaceKey = '';
         if (mob.running) startMobStep(true);
+        else { mob.paceLabel = ''; mob.paceTone = 'idle'; }
         updateMobDOM();
       }
     });
@@ -665,6 +785,9 @@
       stopMobTimer();
       mob.idx = 0;
       mob.remaining = mob.steps[0].duration;
+      mob.lastPaceKey = '';
+      mob.paceLabel = '';
+      mob.paceTone = 'idle';
       updateMobDOM();
       toast('Routine reset');
     });
@@ -691,10 +814,24 @@
     document.getElementById('mobRegion').textContent = step.kind === 'rest' ? 'Rest & Breathe' : ex.region;
     document.getElementById('mobTitle').textContent = step.kind === 'rest' ? step.side : ex.name;
     document.getElementById('mobStepCounter').textContent = `${step.exIdx + 1} / ${routine.exercises.length}`;
-    document.getElementById('mobPhase').textContent = step.kind === 'rest' ? 'REST' : step.kind === 'prep' ? 'SWITCH' : (mob.running ? 'HOLD / MOVE' : 'READY');
+    document.getElementById('mobPhase').textContent = step.kind === 'rest' ? 'REST' : step.kind === 'prep' ? (step.label === 'Get Ready' ? 'GET READY' : 'SWITCH') : (mob.running ? (ex.pacing && ex.pacing.type === 'reps' ? 'VOICE PACED' : 'HOLD') : 'READY');
     document.getElementById('mobTime').textContent = fmtTime(mob.remaining);
     document.getElementById('mobSide').textContent = step.kind === 'work' ? `${step.side} · ${ex.repNote}` : step.side;
     document.getElementById('mobPlay').textContent = mob.running ? 'Pause' : 'Start';
+
+    const banner = document.getElementById('mobPaceBanner');
+    if (banner) {
+      if (mob.paceLabel) {
+        banner.textContent = mob.paceLabel;
+        banner.className = `pace-banner ${mob.paceTone}`;
+      } else if (ex.pacing && ex.pacing.type === 'reps') {
+        banner.textContent = `${ex.pacing.count} ${ex.pacing.unit || 'reps'} · ${ex.pacing.cycleSec}s cadence`;
+        banner.className = 'pace-banner idle';
+      } else {
+        banner.textContent = 'Tap Start for voice-paced cues';
+        banner.className = 'pace-banner idle';
+      }
+    }
 
     const ring = document.getElementById('mobRingFg');
     const ratio = Math.max(0, Math.min(1, mob.remaining / step.duration));
@@ -711,7 +848,8 @@
     const qEl = document.getElementById('mobQueue');
     qEl.innerHTML = routine.exercises.map((item, i) => {
       const status = i < step.exIdx ? 'done' : (i === step.exIdx ? 'current' : '');
-      const totalSets = `${item.sets}×${item.duration}s${item.sides === 'both' ? '/side' : ''}`;
+      const paceTag = item.pacing && item.pacing.type === 'reps' ? ` · ${item.pacing.count} ${item.pacing.unit || 'reps'} paced` : ' · hold';
+      const totalSets = `${item.sets}×${item.duration}s${item.sides === 'both' ? '/side' : ''}${paceTag}`;
       return `<div class="queue-item ${status}" data-jump-ex="${i}">
         <div class="qi-num">${status === 'done' ? '✓' : i + 1}</div>
         <div class="qi-body">
@@ -727,7 +865,9 @@
         if (found >= 0) {
           mob.idx = found;
           mob.remaining = mob.steps[found].duration;
+          mob.lastPaceKey = '';
           if (mob.running) startMobStep(true);
+          else { mob.paceLabel = ''; mob.paceTone = 'idle'; }
           updateMobDOM();
         }
       });

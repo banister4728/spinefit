@@ -23,92 +23,137 @@ window.SPINEFIT_DATA = {
     daily: {
       id: 'daily',
       title: 'Daily Mobility & Relief',
-      subtitle: '9 gentle moves · ~13 min · mild 2–3/10 stretch',
+      subtitle: '9 gentle moves · voice-paced · mild 2–3/10 stretch',
       exercises: [
         {
           id: 'mob_chin_tuck',
           name: 'Gentle Chin Tucks',
           region: 'Neck (C3–C7)',
           sets: 2,
-          duration: 28,
+          duration: 40,
           rest: 10,
           sides: 'single',
-          repNote: '8 slow reps · 3s hold each',
+          repNote: '8 slow reps · 3s hold, 2s relax',
           cues: [
             'Sit or stand tall with eyes straight ahead.',
             'Gently glide your chin straight backward (subtle double chin), lengthening the back of your neck.',
             'Hold softly for 3 seconds, then relax back to neutral.'
           ],
           avoid: 'Do NOT tip chin downward forcefully or jam your head back.',
-          voiceStart: 'Gentle chin tucks. Glide chin straight back, lengthening the back of your neck.'
+          voiceStart: 'Gentle chin tucks. Eight slow reps.',
+          pacing: {
+            type: 'reps',
+            count: 8,
+            cycleSec: 5,
+            cues: [
+              { at: 0, text: 'hold', label: 'TUCK & HOLD' },
+              { at: 3, text: 'Relax', label: 'RELAX' }
+            ]
+          }
         },
         {
           id: 'mob_scap_squeeze',
           name: 'Shoulder Blade Squeezes',
           region: 'Upper Back',
           sets: 2,
-          duration: 32,
+          duration: 40,
           rest: 10,
           sides: 'single',
-          repNote: '10 reps · 3s hold each',
+          repNote: '8 slow reps · 3s hold, 2s relax',
           cues: [
             'Drop your shoulders away from your ears first.',
             'Gently draw shoulder blades together and slightly downward (like tucking them into back pockets).',
             'Keep neck long and jaw relaxed.'
           ],
           avoid: 'Do NOT shrug upward toward your ears.',
-          voiceStart: 'Shoulder blade squeezes. Drop shoulders down, gently squeeze back.'
+          voiceStart: 'Shoulder blade squeezes. Drop shoulders down. Eight reps.',
+          pacing: {
+            type: 'reps',
+            count: 8,
+            cycleSec: 5,
+            cues: [
+              { at: 0, text: 'squeeze', label: 'SQUEEZE & HOLD' },
+              { at: 3, text: 'Relax', label: 'RELAX' }
+            ]
+          }
         },
         {
           id: 'mob_open_book',
           name: 'Side-Lying Open Books',
           region: 'Thoracic Spine',
           sets: 1,
-          duration: 45,
+          duration: 42,
           rest: 10,
           sides: 'both',
-          repNote: '6–8 slow reps each side',
+          repNote: '6 slow reps each side · 4s open, 3s return',
           cues: [
             'Lie on your side, knees bent and stacked (pillow between knees optional).',
             'Keep knees glued together so your lower back stays quiet.',
             'Open top arm smoothly toward the floor behind you, eyes following your hand.'
           ],
           avoid: 'Do NOT let the top knee lift and twist L4–5.',
-          voiceStart: 'Side-lying open books. Keep knees stacked and rotate gently through the upper back.'
+          voiceStart: 'Side-lying open books. Keep knees stacked. Six slow reps.',
+          pacing: {
+            type: 'reps',
+            count: 6,
+            cycleSec: 7,
+            cues: [
+              { at: 0, text: 'open', label: 'OPEN & ROTATE' },
+              { at: 4, text: 'Return', label: 'RETURN' }
+            ]
+          }
         },
         {
           id: 'mob_wall_angels',
           name: 'Wall Angels / Floor Slides',
           region: 'Posture & Shoulders',
           sets: 2,
-          duration: 32,
+          duration: 40,
           rest: 10,
           sides: 'single',
-          repNote: '8 slow controlled reps',
+          repNote: '8 slow controlled reps · 5s each',
           cues: [
             'Stand with back against a wall, feet slightly forward, ribs gently tucked.',
             'Lightly slide forearms upward and back down in a comfortable range.',
             'Keep shoulders dropped and neck relaxed against/near the wall.'
           ],
           avoid: 'Do NOT arch your lower back off the wall or jut your chin forward.',
-          voiceStart: 'Wall angels. Ribs tucked, slide arms gently up and down.'
+          voiceStart: 'Wall angels. Ribs tucked. Eight slow reps.',
+          pacing: {
+            type: 'reps',
+            count: 8,
+            cycleSec: 5,
+            cues: [
+              { at: 0, text: 'slide up', label: 'SLIDE UP' },
+              { at: 2.5, text: 'Lower', label: 'LOWER SLOWLY' }
+            ]
+          }
         },
         {
           id: 'mob_cat_camel',
           name: 'Cat-Camel (Mid-Range)',
           region: 'Whole Spine',
           sets: 1,
-          duration: 50,
+          duration: 48,
           rest: 10,
           sides: 'single',
-          repNote: '8–10 smooth slow cycles',
+          repNote: '8 smooth cycles · 3s arch, 3s round',
           cues: [
             'On hands and knees (pad knees if needed), hands under shoulders.',
             'Move gently through the middle of the arch and round with slow breaths.',
             'Think motion and lubrication, not stretching to the limit.'
           ],
           avoid: 'Do NOT force extreme end-range arching or deep rounding.',
-          voiceStart: 'Gentle cat-camel. Smooth mid-range motion only.'
+          voiceStart: 'Gentle cat-camel. Mid-range only. Eight slow cycles.',
+          pacing: {
+            type: 'reps',
+            count: 8,
+            cycleSec: 6,
+            cues: [
+              { at: 0, text: 'gentle arch', label: 'GENTLE ARCH' },
+              { at: 3, text: 'Gentle round', label: 'GENTLE ROUND' }
+            ]
+          }
         },
         {
           id: 'mob_hip_flexor',
@@ -125,7 +170,11 @@ window.SPINEFIT_DATA = {
             'Shift weight forward a few centimetres until you feel a mild front-hip stretch.'
           ],
           avoid: 'Do NOT arch your lower back to fake a deeper stretch.',
-          voiceStart: 'Hip flexor stretch. Tuck tailbone slightly, squeeze back glute, shift gently forward.'
+          voiceStart: 'Hip flexor stretch. Tuck tailbone slightly, squeeze back glute.',
+          pacing: {
+            type: 'hold',
+            midText: 'Halfway. Keep tailbone tucked.'
+          }
         },
         {
           id: 'mob_fig4',
@@ -142,7 +191,11 @@ window.SPINEFIT_DATA = {
             'Keep head supported on a thin pillow if your chin tips up.'
           ],
           avoid: 'Keep your tailbone resting on the floor — do NOT curl your lower back up.',
-          voiceStart: 'Figure-4 glute stretch. Keep tailbone resting down on the floor.'
+          voiceStart: 'Figure-4 glute stretch. Keep tailbone down on the floor.',
+          pacing: {
+            type: 'hold',
+            midText: 'Halfway. Relax your shoulders and breathe.'
+          }
         },
         {
           id: 'mob_hamstring',
@@ -159,7 +212,11 @@ window.SPINEFIT_DATA = {
             'Stop at a mild 2–3/10 stretch in the back of the thigh.'
           ],
           avoid: 'Stop IMMEDIATELY before any tingling down your shin or ankle.',
-          voiceStart: 'Lying hamstring stretch. Mild tension only — stop before any tingling.'
+          voiceStart: 'Lying hamstring stretch. Mild tension only, stop before any tingling.',
+          pacing: {
+            type: 'hold',
+            midText: 'Halfway. Keep the stretch gentle.'
+          }
         },
         {
           id: 'mob_upper_trap',
@@ -176,14 +233,18 @@ window.SPINEFIT_DATA = {
             'Breathe slowly and keep jaw unclenched.'
           ],
           avoid: 'Do NOT pull your head with your hand. Skip if it causes arm tingling.',
-          voiceStart: 'Optional gentle neck tilt. Do not pull on your head; skip if any tingling.'
+          voiceStart: 'Optional gentle neck tilt. Do not pull on your head.',
+          pacing: {
+            type: 'hold',
+            midText: 'Halfway. Keep opposite arm heavy.'
+          }
         }
       ]
     },
     desk: {
       id: 'desk',
       title: '2-Min Desk Reset',
-      subtitle: 'Quick midday neck & shoulder relief',
+      subtitle: 'Quick voice-paced neck & shoulder relief',
       exercises: [
         {
           id: 'desk_chin',
@@ -193,23 +254,40 @@ window.SPINEFIT_DATA = {
           duration: 30,
           rest: 5,
           sides: 'single',
-          repNote: '5–6 slow reps',
+          repNote: '6 slow reps · 3s hold, 2s relax',
           cues: ['Stand up tall.', 'Glide chin straight back for 3 seconds, relax, repeat.'],
           avoid: 'Keep eyes level — do not tilt head down.',
-          voiceStart: 'Stand tall. Five gentle chin tucks.'
+          voiceStart: 'Stand tall. Six gentle chin tucks.',
+          pacing: {
+            type: 'reps',
+            count: 6,
+            cycleSec: 5,
+            cues: [
+              { at: 0, text: 'hold', label: 'TUCK & HOLD' },
+              { at: 3, text: 'Relax', label: 'RELAX' }
+            ]
+          }
         },
         {
           id: 'desk_rolls',
           name: 'Slow Backward Shoulder Rolls',
           region: 'Shoulders',
           sets: 1,
-          duration: 35,
+          duration: 32,
           rest: 5,
           sides: 'single',
           repNote: '8 slow circles backward',
           cues: ['Draw big calm circles up, back, and all the way down.', 'Let shoulder blades slide down your back.'],
           avoid: 'Keep neck loose and jaw unclenched.',
-          voiceStart: 'Slow backward shoulder rolls. Relax down away from ears.'
+          voiceStart: 'Eight slow backward shoulder rolls.',
+          pacing: {
+            type: 'reps',
+            count: 8,
+            cycleSec: 4,
+            cues: [
+              { at: 0, text: 'roll back', label: 'ROLL BACK' }
+            ]
+          }
         },
         {
           id: 'desk_breathe',
@@ -219,10 +297,20 @@ window.SPINEFIT_DATA = {
           duration: 45,
           rest: 0,
           sides: 'single',
-          repNote: '5 slow nasal breaths',
-          cues: ['Inhale softly through your nose for 4 seconds.', 'Exhale slowly for 5–6 seconds and let shoulders melt downward.'],
+          repNote: '5 slow nasal breaths (4s in, 5s out)',
+          cues: ['Inhale softly through your nose for 4 seconds.', 'Exhale slowly for 5 seconds and let shoulders melt downward.'],
           avoid: 'Do not shrug your chest up when inhaling.',
-          voiceStart: 'Five slow nasal breaths. Let shoulders drop on every exhale.'
+          voiceStart: 'Five slow nasal breaths. Drop shoulders on every exhale.',
+          pacing: {
+            type: 'reps',
+            count: 5,
+            cycleSec: 9,
+            unit: 'Breath',
+            cues: [
+              { at: 0, text: 'inhale', label: 'INHALE SLOWLY' },
+              { at: 4, text: 'Exhale, drop shoulders', label: 'EXHALE & DROP' }
+            ]
+          }
         }
       ]
     },
@@ -242,59 +330,99 @@ window.SPINEFIT_DATA = {
           repNote: '2 min light effort (3 min if cold)',
           cues: ['Keep posture tall, relaxed cadence.', 'Just raise blood flow and warm joints.'],
           avoid: 'Keep bike handlebars high enough so your neck isn’t craned up.',
-          voiceStart: 'Start with two minutes easy walk or stationary bike.'
+          voiceStart: 'Two minutes easy walk or stationary bike.',
+          pacing: {
+            type: 'hold',
+            midText: 'One minute left. Keep posture tall.'
+          }
         },
         {
           id: 'wu_open_book',
           name: 'Open Books (Thoracic)',
           region: 'Upper Back',
           sets: 1,
-          duration: 25,
+          duration: 30,
           rest: 5,
           sides: 'both',
-          repNote: '6 slow reps/side',
+          repNote: '6 slow reps/side · 5s each',
           cues: ['Knees stacked together, rotate only the upper back.'],
           avoid: 'Keep lower back still.',
-          voiceStart: 'Six open books each side.'
+          voiceStart: 'Six open books per side.',
+          pacing: {
+            type: 'reps',
+            count: 6,
+            cycleSec: 5,
+            cues: [
+              { at: 0, text: 'open', label: 'OPEN' },
+              { at: 2.8, text: 'Return', label: 'RETURN' }
+            ]
+          }
         },
         {
           id: 'wu_cat_camel',
           name: 'Gentle Cat-Camel',
           region: 'Spine',
           sets: 1,
-          duration: 30,
+          duration: 36,
           rest: 5,
           sides: 'single',
-          repNote: '6 slow cycles',
+          repNote: '6 slow cycles · 6s each',
           cues: ['Smooth mid-range curve only.'],
           avoid: 'No forced end-range.',
-          voiceStart: 'Six gentle cat-camels.'
+          voiceStart: 'Six gentle cat-camels.',
+          pacing: {
+            type: 'reps',
+            count: 6,
+            cycleSec: 6,
+            cues: [
+              { at: 0, text: 'gentle arch', label: 'GENTLE ARCH' },
+              { at: 3, text: 'Gentle round', label: 'GENTLE ROUND' }
+            ]
+          }
         },
         {
           id: 'wu_bridge',
           name: 'Bodyweight Glute Bridges',
           region: 'Glutes',
           sets: 1,
-          duration: 35,
+          duration: 40,
           rest: 5,
           sides: 'single',
-          repNote: '10 controlled reps',
+          repNote: '10 controlled reps · 4s each',
           cues: ['Drive through heels, squeeze glutes to a straight line.', 'Exhale softly at the top.'],
           avoid: 'Do NOT hyperextend lower back at the top.',
-          voiceStart: 'Ten bodyweight glute bridges. Stop at a straight line.'
+          voiceStart: 'Ten bodyweight glute bridges. Stop at a straight line.',
+          pacing: {
+            type: 'reps',
+            count: 10,
+            cycleSec: 4,
+            cues: [
+              { at: 0, text: 'lift', label: 'LIFT & SQUEEZE' },
+              { at: 2, text: 'Lower', label: 'LOWER SLOWLY' }
+            ]
+          }
         },
         {
           id: 'wu_band',
           name: 'Light Band Pull-Aparts',
           region: 'Upper Back',
           sets: 1,
-          duration: 30,
+          duration: 40,
           rest: 0,
           sides: 'single',
-          repNote: '10–12 light reps',
+          repNote: '10 light reps · 4s each',
           cues: ['Hands shoulder height, squeeze shoulder blades together.', 'Long relaxed neck.'],
           avoid: 'Avoid shrugging upward.',
-          voiceStart: 'Ten light band pull-aparts. Shoulders down, neck long.'
+          voiceStart: 'Ten light band pull-aparts. Shoulders down, neck long.',
+          pacing: {
+            type: 'reps',
+            count: 10,
+            cycleSec: 4,
+            cues: [
+              { at: 0, text: 'pull', label: 'PULL APART' },
+              { at: 2, text: 'Return', label: 'RETURN' }
+            ]
+          }
         }
       ]
     }
