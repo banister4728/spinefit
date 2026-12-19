@@ -432,7 +432,7 @@ window.SPINEFIT_DATA = {
     A: {
       id: 'A',
       title: 'Full Body A',
-      subtitle: 'Leg Press · Row · DB Press · Core Stability',
+      subtitle: 'Leg Press · Row · Machine Press · Core Stability',
       rpeTarget: 'RPE 6–7 (leave 3–4 reps in tank)',
       exercises: [
         {
@@ -474,9 +474,9 @@ window.SPINEFIT_DATA = {
           avoid: 'Do NOT shrug shoulders toward ears or crane neck up.'
         },
         {
-          id: 'a_db_bench',
-          name: 'DB Bench Press',
-          detail: 'Flat or slight 15° incline',
+          id: 'a_machine_chest_press',
+          name: 'Machine Chest Press',
+          detail: 'Flat or slight incline · handles at mid-chest',
           sets: 3,
           repRange: '10–12',
           repMin: 10,
@@ -485,12 +485,12 @@ window.SPINEFIT_DATA = {
           rpe: '6–7',
           defaultWeight: '',
           cues: [
-            'Keep head resting flat on the bench throughout.',
-            'Feet flat on floor, gentle core brace (minimal lower-back arch).',
-            'Draw shoulder blades softly back and down; elbows ~45° from torso.',
-            'Press smoothly up without locking violently.'
+            'Adjust seat so handles line up with mid-chest (not collarbone/neck).',
+            'Keep back of head resting lightly against the pad throughout.',
+            'Shoulders relaxed back and down — elbows angled slightly below shoulders.',
+            'Smooth press, controlled 2–3s return; exhale steadily.'
           ],
-          avoid: 'Avoid excessive lower-back arching (stresses L3–4 right facet joint).'
+          avoid: 'Avoid shrugging shoulders up or arching your lower back on the last reps.'
         },
         {
           id: 'a_leg_curl',
@@ -553,7 +553,7 @@ window.SPINEFIT_DATA = {
     B: {
       id: 'B',
       title: 'Full Body B',
-      subtitle: 'Split Squat · Lat Pulldown · Landmine · Side Plank',
+      subtitle: 'Split Squat · Lat Pulldown · Incline Press · Side Plank',
       rpeTarget: 'RPE 6–7 (leave 3–4 reps in tank)',
       exercises: [
         {
@@ -594,22 +594,23 @@ window.SPINEFIT_DATA = {
           avoid: 'NEVER pull behind the neck or jut your chin forward.'
         },
         {
-          id: 'b_landmine',
-          name: 'Landmine / High-Incline DB Press',
-          detail: '45–60° angle · neck-friendly',
+          id: 'b_incline_machine_press',
+          name: 'Incline Machine Chest Press',
+          detail: 'Seated supported · neck-friendly angle',
           sets: 3,
-          repRange: '10 / side',
+          repRange: '10–12',
           repMin: 10,
-          repMax: 10,
+          repMax: 12,
           defaultRest: 75,
           rpe: '6–7',
           defaultWeight: '',
           cues: [
-            'Ribs stacked over hips (no arching lower back).',
-            'Press forward-and-up smoothly along the natural arc.',
-            'Keep gaze level straight ahead; opposite shoulder relaxed down.'
+            'Set seat so handles start near upper chest (not above shoulders).',
+            'Keep head and upper back resting steadily against the pad.',
+            'Ribs stay calm over hips; keep shoulders dropped down away from ears.',
+            'Press smoothly forward-and-up with a controlled 2–3s return.'
           ],
-          avoid: 'Avoid leaning back to turn it into a flat press or looking up at the ceiling.'
+          avoid: 'Avoid arching L3–5 off the pad or craning your chin forward/up.'
         },
         {
           id: 'b_hip_thrust',
@@ -671,26 +672,27 @@ window.SPINEFIT_DATA = {
     C: {
       id: 'C',
       title: 'Full Body C',
-      subtitle: 'Box Squat · Cable Row · Pull-Through · Dead Bug · Carry',
+      subtitle: 'Leg Extension · Cable Row · Pull-Through · Dead Bug · Carry',
       rpeTarget: 'RPE 6–7 (leave 3–4 reps in tank)',
       exercises: [
         {
-          id: 'c_box_squat',
-          name: 'Goblet Box Squat',
-          detail: 'Tap a bench/box lightly',
+          id: 'c_leg_ext',
+          name: 'Leg Extension Machine',
+          detail: 'Zero spine load · controlled tempo',
           sets: 3,
-          repRange: '10',
+          repRange: '10–12',
           repMin: 10,
-          repMax: 10,
-          defaultRest: 90,
+          repMax: 12,
+          defaultRest: 60,
           rpe: '6–7',
           defaultWeight: '',
           cues: [
-            'Hold one DB close to your chest with elbows tucked down.',
-            'Brace gently; sit hips back and down to lightly KISS the bench (don’t plop).',
-            'Keep gaze forward ~3m ahead on the floor so your neck stays straight.'
+            'Align knee joint with the machine pivot axis; ankle pad rests right above the foot.',
+            'Keep hips and lower back anchored smoothly against the backrest.',
+            'Extend smoothly to a comfortable straight knee, pause briefly, lower for 2–3 seconds.',
+            'Rest head lightly / keep neck neutral — hands relax lightly on side handles.'
           ],
-          avoid: 'Stop before your lower back rounds or chest caves.'
+          avoid: 'Avoid yanking up with momentum or letting hips lift off the seat pad.'
         },
         {
           id: 'c_cable_row',
@@ -712,8 +714,8 @@ window.SPINEFIT_DATA = {
         },
         {
           id: 'c_chest_press',
-          name: 'Machine or Cable Chest Press',
-          detail: 'Seated supported',
+          name: 'Seated Cable Chest Press',
+          detail: 'Light–moderate · core bracing',
           sets: 3,
           repRange: '10–12',
           repMin: 10,
@@ -722,11 +724,11 @@ window.SPINEFIT_DATA = {
           rpe: '6–7',
           defaultWeight: '',
           cues: [
-            'Set seat so handles line up with mid-chest.',
-            'Rest back of head lightly against pad; keep shoulders down.',
-            'Smooth push, controlled 2–3s return without letting shoulders roll forward.'
+            'Set cables at mid-chest height; sit upright or stand staggered with gentle brace.',
+            'Keep shoulders down and back of head aligned straight over torso.',
+            'Smooth press, controlled 2–3s return without letting shoulders roll forward.'
           ],
-          avoid: 'Avoid jutting chin forward during the last reps.'
+          avoid: 'Avoid jutting chin forward or arching lower back on the last reps.'
         },
         {
           id: 'c_pull_through',
