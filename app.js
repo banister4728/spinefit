@@ -3,7 +3,7 @@
   'use strict';
 
   const DATA = window.SPINEFIT_DATA;
-  const APP_VERSION = 'v1.11';
+  const APP_VERSION = 'v1.12';
   const STORE_KEY = 'spinefit_state_v1';
   const RING_CIRCUM = 2 * Math.PI * 96; // 603.19
 
@@ -21,9 +21,15 @@
     gymDay: suggestGymDay(),
     cardioPlanId: 'w1_2',
     expandedCues: {},      // exerciseId -> boolean
+    expandedNotes: {},     // exerciseId -> boolean
     lastWeights: {},       // exerciseId -> last weight string
     lastReps: {},          // exerciseId -> last array of reps
     progressionReady: {},  // exerciseId -> boolean (all sets hit repMax cleanly + green check-in)
+    exerciseNotes: {},     // exerciseId -> persistent note string (seat height, pin, grip, etc.)
+    activeGymSessionNotes: {
+      A: {}, B: {}, C: {}  // exerciseId -> current workout comment string
+    },
+    exerciseHistory: {},   // exerciseId -> [{ id, dateISO, day, traffic, sets: [{w, r}], note }]
     activeGymSession: {
       A: {}, B: {}, C: {}  // exerciseId -> [{ w, r, done }]
     },
@@ -49,6 +55,14 @@
         ...base,
         ...parsed,
         settings: { ...base.settings, ...(parsed.settings || {}) },
+        expandedNotes: parsed.expandedNotes || {},
+        exerciseNotes: parsed.exerciseNotes || {},
+        exerciseHistory: parsed.exerciseHistory || {},
+        activeGymSessionNotes: {
+          A: (parsed.activeGymSessionNotes && parsed.activeGymSessionNotes.A) || {},
+          B: (parsed.activeGymSessionNotes && parsed.activeGymSessionNotes.B) || {},
+          C: (parsed.activeGymSessionNotes && parsed.activeGymSessionNotes.C) || {}
+        },
         activeGymSession: {
           A: (parsed.activeGymSession && parsed.activeGymSession.A) || {},
           B: (parsed.activeGymSession && parsed.activeGymSession.B) || {},
@@ -1105,7 +1119,11 @@
       const rows = getGymRows(dayKey, ex);
       const allDone = rows.every(r => r.done);
       const cuesOpen = !!state.expandedCues[ex.id];
+      const notesOpen = !!state.expandedNotes[ex.id];
       const progReady = !!state.progressionReady[ex.id];
+      const pinnedNote = state.exerciseNotes[ex.id] || '';
+      const sessionNote = (state.activeGymSessionNotes[dayKey] && state.activeGymSessionNotes[dayKey][ex.id]) || '';
+      const histCount = (state.exerciseHistory[ex.id] || []).length;
       const card = document.createElement('div');
       card.className = `ex-card ${allDone ? 'completed' : ''}`;
       card.innerHTML = `
@@ -1122,12 +1140,29 @@
           <span class="badge yellow">RPE ${esc(ex.rpe)}</span>
           ${state.lastWeights[ex.id] ? `<span class="badge green">Last: ${esc(state.lastWeights[ex.id])} kg</span>` : ''}
         </div>
+        ${pinnedNote ? `<div class="pinned-note"><span>📌</span><span>${esc(pinnedNote)}</span></div>` : ''}
         ${progReady ? `<div class="prog-hint">⬆️ Hit top of range cleanly last time — try +1–2.5 kg if feeling Green!</div>` : ''}
-        <button class="cue-toggle" data-cue-toggle="${ex.id}">${cuesOpen ? '▾ Hide spine form cues' : '▸ Show spine form cues & warnings'}</button>
+        <div class="ex-actions-row">
+          <button class="cue-toggle" data-cue-toggle="${ex.id}">${cuesOpen ? '▾ Hide cues' : '▸ Form cues'}</button>
+          <button class="cue-toggle" data-note-toggle="${ex.id}" style="color:${sessionNote ? 'var(--yellow)' : 'var(--text-soft)'};">${notesOpen ? '▾ Hide notes' : (sessionNote ? '▸ Notes •' : '▸ Notes')}</button>
+          <button class="cue-toggle" data-hist-open="${ex.id}" style="color:var(--sky);margin-left:auto;">📈 History${histCount ? ` (${histCount})` : ''}</button>
+        </div>
         ${cuesOpen ? `
           <div class="cue-box">
             <ul class="cue-list">${ex.cues.map(c => `<li>${esc(c)}</li>`).join('')}</ul>
             <div class="avoid-line">⚠️ ${esc(ex.avoid)}</div>
+          </div>
+        ` : ''}
+        ${notesOpen ? `
+          <div class="note-box">
+            <div>
+              <label class="field-label" for="pnote-${ex.id}">📌 Persistent note (stays every workout)</label>
+              <textarea id="pnote-${ex.id}" class="input" rows="2" placeholder="e.g., Seat notch #4, pin #5, narrow V-grip" data-pnote="${ex.id}">${esc(pinnedNote)}</textarea>
+            </div>
+            <div>
+              <label class="field-label" for="snote-${ex.id}">📝 Today's comment (saved to history)</label>
+              <textarea id="snote-${ex.id}" class="input" rows="2" placeholder="e.g., Felt strong, keep lowering slow on set 3" data-snote="${ex.id}">${esc(sessionNote)}</textarea>
+            </div>
           </div>
         ` : ''}
         <div class="sets-table">
@@ -1156,6 +1191,44 @@
         state.expandedCues[id] = !state.expandedCues[id];
         saveState();
         renderGym();
+      });
+    });
+
+    listEl.querySelectorAll('[data-note-toggle]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.noteToggle;
+        state.expandedNotes[id] = !state.expandedNotes[id];
+        saveState();
+        renderGym();
+      });
+    });
+
+    listEl.querySelectorAll('[data-pnote]').forEach(ta => {
+      const savePinned = () => {
+        const id = ta.dataset.pnote;
+        const val = ta.value;
+        if (val.trim()) state.exerciseNotes[id] = val;
+        else delete state.exerciseNotes[id];
+        saveState();
+      };
+      ta.addEventListener('input', savePinned);
+    });
+
+    listEl.querySelectorAll('[data-snote]').forEach(ta => {
+      const saveSess = () => {
+        const id = ta.dataset.snote;
+        if (!state.activeGymSessionNotes[dayKey]) state.activeGymSessionNotes[dayKey] = {};
+        if (ta.value.trim()) state.activeGymSessionNotes[dayKey][id] = ta.value;
+        else delete state.activeGymSessionNotes[dayKey][id];
+        saveState();
+      };
+      ta.addEventListener('input', saveSess);
+    });
+
+    listEl.querySelectorAll('[data-hist-open]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const ex = day.exercises.find(e => e.id === btn.dataset.histOpen);
+        if (ex) openExerciseHistoryModal(ex, dayKey);
       });
     });
 
@@ -1211,6 +1284,7 @@
         title: `Gym — ${day.title}`,
         summary: `${doneCount}/${totalSets} sets completed`,
         onSaved: (traffic) => {
+          const nowISO = new Date().toISOString();
           day.exercises.forEach(ex => {
             const rows = getGymRows(dayKey, ex);
             const completed = rows.filter(r => r.done);
@@ -1218,9 +1292,23 @@
               state.lastReps[ex.id] = rows.map(r => r.r);
               const hitTop = completed.length === ex.sets && completed.every(r => Number(r.r) >= ex.repMax);
               state.progressionReady[ex.id] = (traffic === 'green' && hitTop);
+
+              if (!state.exerciseHistory[ex.id]) state.exerciseHistory[ex.id] = [];
+              const sessNote = ((state.activeGymSessionNotes[dayKey] && state.activeGymSessionNotes[dayKey][ex.id]) || '').trim();
+              state.exerciseHistory[ex.id].unshift({
+                id: `${Date.now().toString(36)}_${ex.id}`,
+                dateISO: nowISO,
+                day: dayKey,
+                traffic,
+                sets: completed.map(r => ({ w: r.w || '', r: r.r || '' })),
+                note: sessNote
+              });
             }
-            // reset checkmarks for next session while keeping last weight/reps pre-filled
+            // reset checkmarks & today's comment for next session (keep persistent note & last weights/reps)
             rows.forEach(r => { r.done = false; });
+            if (state.activeGymSessionNotes[dayKey]) {
+              delete state.activeGymSessionNotes[dayKey][ex.id];
+            }
           });
           stopRestTimer();
           saveState();
@@ -1238,6 +1326,78 @@
       toast('Checkmarks cleared');
     });
   }
+
+  /* ---------------- Exercise History & Pinned Note Modal ---------------- */
+  let activeHistEx = null;
+  let activeHistDay = 'A';
+
+  function renderExHistList() {
+    if (!activeHistEx) return;
+    const entries = state.exerciseHistory[activeHistEx.id] || [];
+    document.getElementById('ehCount').textContent = `${entries.length} ${entries.length === 1 ? 'session' : 'sessions'}`;
+    const listEl = document.getElementById('ehList');
+    if (entries.length === 0) {
+      listEl.innerHTML = `<p class="muted">No past workouts logged for ${esc(activeHistEx.name)} yet. Complete sets and tap "Finish &amp; Log Day ${esc(activeHistDay)}" to record dates, weights, reps, and comments here.</p>`;
+      return;
+    }
+    listEl.innerHTML = entries.map(entry => {
+      const dt = new Date(entry.dateISO).toLocaleString('en-SG', { dateStyle: 'medium', timeStyle: 'short' });
+      const chips = (entry.sets || []).map((s, i) => {
+        const wText = s.w ? `${s.w}${/^\d+(\.\d+)?$/.test(s.w) ? 'kg' : ''}` : 'BW';
+        const rText = s.r || '–';
+        return `<span class="set-chip">S${i + 1}: ${esc(wText)} × ${esc(rText)}</span>`;
+      }).join('');
+      return `
+        <div class="ex-hist-item">
+          <div class="ex-hist-top">
+            <div>
+              <div class="ex-hist-date">${esc(dt)} · Day ${esc(entry.day || '')}</div>
+            </div>
+            <div style="display:flex;align-items:center;gap:4px;">
+              <span class="badge ${esc(entry.traffic || 'green')}">${esc((entry.traffic || 'green').toUpperCase())}</span>
+              <button class="ex-hist-del" data-del-eh="${esc(entry.id)}" title="Delete entry" aria-label="Delete entry">✕</button>
+            </div>
+          </div>
+          <div class="set-chips">${chips}</div>
+          ${entry.note ? `<div class="ex-hist-note">📝 ${esc(entry.note)}</div>` : ''}
+        </div>
+      `;
+    }).join('');
+    listEl.querySelectorAll('[data-del-eh]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        if (!confirm('Delete this history entry?')) return;
+        const id = btn.dataset.delEh;
+        state.exerciseHistory[activeHistEx.id] = (state.exerciseHistory[activeHistEx.id] || []).filter(e => e.id !== id);
+        saveState();
+        renderExHistList();
+        if (state.activeTab === 'gym') renderGym();
+        toast('Entry deleted');
+      });
+    });
+  }
+
+  function openExerciseHistoryModal(ex, dayKey) {
+    activeHistEx = ex;
+    activeHistDay = dayKey;
+    document.getElementById('ehEyebrow').textContent = `Day ${dayKey} · History & Pinned Note`;
+    document.getElementById('ehTitle').textContent = ex.name;
+    document.getElementById('ehPinnedInput').value = state.exerciseNotes[ex.id] || '';
+    renderExHistList();
+    document.getElementById('exHistModal').classList.remove('hidden');
+  }
+
+  document.getElementById('ehPinnedInput').addEventListener('input', (e) => {
+    if (!activeHistEx) return;
+    if (e.target.value.trim()) state.exerciseNotes[activeHistEx.id] = e.target.value;
+    else delete state.exerciseNotes[activeHistEx.id];
+    saveState();
+  });
+
+  document.getElementById('ehClose').addEventListener('click', () => {
+    document.getElementById('exHistModal').classList.add('hidden');
+    activeHistEx = null;
+    if (state.activeTab === 'gym') renderGym();
+  });
 
   /* ---------------- Timed Hold Modal (for Planks, Bird Dog, Carries) ---------------- */
   const tm = {

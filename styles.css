@@ -600,6 +600,99 @@ html, body {
   gap: 4px;
 }
 
+.ex-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 2px;
+}
+
+.pinned-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #ccfbf1;
+  background: rgba(45, 212, 191, 0.10);
+  border: 1px solid rgba(45, 212, 191, 0.25);
+  border-radius: 10px;
+  padding: 7px 10px;
+  margin-bottom: 8px;
+  white-space: pre-wrap;
+}
+
+.note-box {
+  background: rgba(11, 17, 32, 0.55);
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  padding: 11px 12px;
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.eh-pinned-box {
+  background: rgba(45, 212, 191, 0.08);
+  border: 1px solid rgba(45, 212, 191, 0.25);
+  border-radius: 13px;
+  padding: 10px 12px;
+}
+
+.ex-hist-item {
+  background: var(--bg-card);
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  padding: 11px 12px;
+  margin-bottom: 8px;
+}
+.ex-hist-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 7px;
+}
+.ex-hist-date {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+}
+.ex-hist-del {
+  background: none;
+  border: 0;
+  color: var(--text-dim);
+  font-size: 13px;
+  padding: 2px 6px;
+  cursor: pointer;
+}
+.set-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.set-chip {
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  background: var(--bg-elev);
+  border: 1px solid var(--line);
+  color: var(--text-soft);
+  padding: 4px 8px;
+  border-radius: 8px;
+}
+.ex-hist-note {
+  margin-top: 7px;
+  font-size: 12px;
+  color: var(--text-soft);
+  line-height: 1.4;
+  white-space: pre-wrap;
+  padding-top: 6px;
+  border-top: 1px dashed var(--line);
+}
+
 .sets-table {
   display: flex;
   flex-direction: column;

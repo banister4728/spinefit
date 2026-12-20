@@ -159,6 +159,28 @@
     </div>
   </div>
 
+  <!-- Exercise History & Pinned Note Modal -->
+  <div class="modal-overlay hidden" id="exHistModal" aria-modal="true" role="dialog">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <div>
+          <div class="modal-eyebrow" id="ehEyebrow">Exercise History</div>
+          <h2 class="modal-title" id="ehTitle">Leg Press</h2>
+        </div>
+        <button class="icon-btn" id="ehClose" aria-label="Close history">✕</button>
+      </div>
+      <div class="eh-pinned-box">
+        <label class="field-label" for="ehPinnedInput">📌 Persistent Note (always shown on card)</label>
+        <textarea id="ehPinnedInput" class="input" rows="2" placeholder="e.g., Seat notch #4, feet mid-high, neutral grip"></textarea>
+      </div>
+      <div class="section-head" style="margin-top:14px;">
+        <h3 class="section-title">Past Workouts</h3>
+        <span class="section-meta" id="ehCount">0 sessions</span>
+      </div>
+      <div id="ehList"></div>
+    </div>
+  </div>
+
   <!-- Toast Notification -->
   <div class="toast hidden" id="toast" role="status"></div>
 
