@@ -135,17 +135,39 @@
     } catch {}
   }
 
-  function speak(text) {
-    if (!state.settings.voice || !text) return;
+  function speak(text, opts = {}) {
+    const onEnd = typeof opts.onEnd === 'function' ? opts.onEnd : null;
+    if (!state.settings.voice || !text) {
+      if (onEnd) onEnd();
+      return;
+    }
     try {
-      if (!('speechSynthesis' in window)) return;
+      if (!('speechSynthesis' in window)) {
+        if (onEnd) onEnd();
+        return;
+      }
       window.speechSynthesis.cancel();
       const u = new SpeechSynthesisUtterance(text);
-      u.rate = 0.98;
+      u.rate = opts.rate || 0.98;
       u.pitch = 1.0;
       u.volume = 1.0;
+      if (onEnd) {
+        let finished = false;
+        const finish = () => {
+          if (finished) return;
+          finished = true;
+          clearTimeout(fallbackTimer);
+          onEnd();
+        };
+        const fallbackMs = Math.max(1200, Math.round(text.length * 90 + 600));
+        const fallbackTimer = setTimeout(finish, fallbackMs);
+        u.onend = finish;
+        u.onerror = finish;
+      }
       window.speechSynthesis.speak(u);
-    } catch {}
+    } catch {
+      if (onEnd) onEnd();
+    }
   }
 
   let wakeLockSentinel = null;
@@ -460,8 +482,38 @@
     lastPaceKey: '',
     paceLabel: '',
     paceTone: 'idle',
+    speechBusy: false,
+    speechGen: 0,
+    fullCountdownActive: false,
     rafId: null
   };
+
+  function isMobFullCountdownEligible(step) {
+    if (!step || !state.settings.voice) return false;
+    if (step.kind === 'rest') return step.duration > 5;
+    if (step.kind === 'work') {
+      const isHold = !step.ex.pacing || step.ex.pacing.type !== 'reps';
+      return isHold && !step.ex.noFullCountdown && step.duration > 5;
+    }
+    return false;
+  }
+
+  function speakMobBlocking(text) {
+    const gen = ++mob.speechGen;
+    mob.speechBusy = true;
+    speak(text, {
+      onEnd: () => {
+        if (gen !== mob.speechGen) return;
+        mob.speechBusy = false;
+        const step = mob.steps[mob.idx];
+        if (!mob.running || !step) return;
+        const left = (mob.endAt - Date.now()) / 1000;
+        if (isMobFullCountdownEligible(step) && left > 5) {
+          mob.fullCountdownActive = true;
+        }
+      }
+    });
+  }
 
   function routineMinutes(mode) {
     const steps = buildMobSteps(mode);
@@ -514,6 +566,8 @@
 
   function stopMobTimer() {
     mob.running = false;
+    mob.speechBusy = false;
+    mob.speechGen++;
     clearInterval(mob.rafId);
     mob.rafId = null;
   }
@@ -579,10 +633,13 @@
       if (pace.silent || !pace.spoken) return;
       if (pace.isPrimary) {
         beep(740, 0.06, 0.09);
+        speak(pace.spoken);
       } else if (pace.soft) {
         beep(587, 0.08, 0.08);
+        speakMobBlocking(pace.spoken);
+      } else {
+        speak(pace.spoken);
       }
-      speak(pace.spoken);
     }
   }
 
@@ -593,6 +650,9 @@
     mob.endAt = Date.now() + step.duration * 1000;
     mob.lastSecSpoken = -1;
     mob.lastPaceKey = '';
+    mob.fullCountdownActive = false;
+    mob.speechBusy = false;
+    mob.speechGen++;
     if (step.kind === 'work') {
       if (announce) {
         playCue('switch');
@@ -600,7 +660,7 @@
         if (hasRepPacing) {
           fireMobPaceCue(step, 0);
         } else {
-          speak(step.side === 'Right side' ? 'Right side. Hold.' : 'Begin hold.');
+          speakMobBlocking(step.side === 'Right side' ? 'Right side. Hold.' : 'Begin hold.');
           fireMobPaceCue(step, 0);
         }
       } else {
@@ -618,7 +678,7 @@
       mob.paceTone = 'idle';
       if (announce) {
         playCue('tick');
-        speak(step.introText || step.side);
+        speakMobBlocking(step.introText || step.side);
       }
     }
   }
@@ -640,7 +700,12 @@
         startMobStep(true);
       } else {
         const elapsed = step.duration - mob.remaining;
-        fireMobPaceCue(step, elapsed);
+        if (isMobFullCountdownEligible(step) && mob.remaining > 5) {
+          mob.fullCountdownActive = true;
+        }
+        if (step.kind === 'work') {
+          fireMobPaceCue(step, elapsed);
+        }
       }
       mob.rafId = setInterval(tickMob, 120);
     } else {
@@ -682,21 +747,35 @@
     const elapsed = Math.max(0, step.duration - left);
     const isHold = !step.ex.pacing || step.ex.pacing.type !== 'reps';
     const inHoldCountdown = step.kind === 'work' && isHold && step.duration >= 15 && ceilLeft <= 5 && ceilLeft >= 1;
+    const inRestFinal = step.kind === 'rest' && step.duration >= 8 && ceilLeft <= 3 && ceilLeft >= 1;
     if (step.kind === 'work' && !inHoldCountdown) {
       fireMobPaceCue(step, elapsed);
     }
+    const inFullCountdown = mob.fullCountdownActive && !mob.speechBusy && isMobFullCountdownEligible(step) && ceilLeft >= 1;
     if (inHoldCountdown) {
       mob.paceLabel = `FINISHING · ${ceilLeft}`;
       mob.paceTone = 'prep';
       if (ceilLeft !== mob.lastSecSpoken) {
         mob.lastSecSpoken = ceilLeft;
         if (ceilLeft <= 3) playCue('tick');
-        speak(String(ceilLeft));
+        speak(String(ceilLeft), { rate: 1.15 });
       }
-    } else if (ceilLeft <= 3 && ceilLeft >= 1 && ceilLeft !== mob.lastSecSpoken && step.duration >= 8 && (step.kind !== 'work' || isHold)) {
-      mob.lastSecSpoken = ceilLeft;
-      playCue('tick');
-      speak(String(ceilLeft));
+    } else if (inFullCountdown) {
+      if (step.kind === 'rest') {
+        mob.paceLabel = `REST · ${ceilLeft}`;
+        mob.paceTone = 'idle';
+      }
+      if (ceilLeft !== mob.lastSecSpoken) {
+        mob.lastSecSpoken = ceilLeft;
+        if (ceilLeft <= 3) playCue('tick');
+        speak(String(ceilLeft), { rate: 1.18 });
+      }
+    } else if (inRestFinal) {
+      if (ceilLeft !== mob.lastSecSpoken) {
+        mob.lastSecSpoken = ceilLeft;
+        playCue('tick');
+        speak(String(ceilLeft), { rate: 1.15 });
+      }
     }
     updateMobDOM();
   }

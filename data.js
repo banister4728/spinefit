@@ -428,6 +428,7 @@ window.SPINEFIT_DATA = {
           duration: 300,
           rest: 0,
           sides: 'single',
+          noFullCountdown: true,
           repNote: '5 min easy Zone 2 jog',
           cues: [
             'Short, soft steps — tall relaxed posture, eyes looking ahead.',
