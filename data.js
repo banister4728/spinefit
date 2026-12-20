@@ -82,10 +82,10 @@ window.SPINEFIT_DATA = {
           name: 'Wall Angels / Floor Slides',
           region: 'Posture & Shoulders · Standing',
           sets: 2,
-          duration: 40,
+          duration: 56,
           rest: 10,
           sides: 'single',
-          repNote: '8 slow controlled reps · 5s each',
+          repNote: '8 slow controlled reps · 3s up, 1s hold, 3s down',
           cues: [
             'Stand with back against a wall, feet slightly forward, ribs gently tucked.',
             'Lightly slide forearms upward and back down in a comfortable range.',
@@ -96,10 +96,11 @@ window.SPINEFIT_DATA = {
           pacing: {
             type: 'reps',
             count: 8,
-            cycleSec: 5,
+            cycleSec: 7,
             cues: [
               { at: 0, text: 'slide up', label: 'SLIDE UP' },
-              { at: 2.5, text: 'Lower', label: 'LOWER SLOWLY' }
+              { at: 3, text: 'Hold', label: 'HOLD' },
+              { at: 4, text: 'Lower', label: 'LOWER SLOWLY' }
             ]
           }
         },
