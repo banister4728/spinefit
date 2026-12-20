@@ -1,4 +1,4 @@
-const CACHE_NAME = 'spinefit-v7';
+const CACHE_NAME = 'spinefit-v8';
 const ASSETS = [
   './',
   './index.html',

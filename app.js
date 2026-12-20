@@ -680,13 +680,23 @@
     }
     mob.remaining = left;
     const elapsed = Math.max(0, step.duration - left);
-    if (step.kind === 'work') {
+    const isHold = !step.ex.pacing || step.ex.pacing.type !== 'reps';
+    const inHoldCountdown = step.kind === 'work' && isHold && step.duration >= 15 && ceilLeft <= 5 && ceilLeft >= 1;
+    if (step.kind === 'work' && !inHoldCountdown) {
       fireMobPaceCue(step, elapsed);
     }
-    const isHold = !step.ex.pacing || step.ex.pacing.type !== 'reps';
-    if (ceilLeft <= 3 && ceilLeft >= 1 && ceilLeft !== mob.lastSecSpoken && step.duration >= 8 && (step.kind !== 'work' || isHold)) {
+    if (inHoldCountdown) {
+      mob.paceLabel = `FINISHING · ${ceilLeft}`;
+      mob.paceTone = 'prep';
+      if (ceilLeft !== mob.lastSecSpoken) {
+        mob.lastSecSpoken = ceilLeft;
+        if (ceilLeft <= 3) playCue('tick');
+        speak(String(ceilLeft));
+      }
+    } else if (ceilLeft <= 3 && ceilLeft >= 1 && ceilLeft !== mob.lastSecSpoken && step.duration >= 8 && (step.kind !== 'work' || isHold)) {
       mob.lastSecSpoken = ceilLeft;
       playCue('tick');
+      speak(String(ceilLeft));
     }
     updateMobDOM();
   }
