@@ -1,4 +1,4 @@
-const CACHE_NAME = 'spinefit-v10';
+const CACHE_NAME = 'spinefit-v11';
 const ASSETS = [
   './',
   './index.html',
@@ -27,15 +27,35 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
+  const req = event.request;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+
+  // Network-first for code/markup so updates arrive immediately when online; fall back to cache offline
+  const isAppShell = req.mode === 'navigate' || /\.(html|js|css|json)(\?.*)?$/i.test(url.pathname);
+  if (isAppShell) {
+    event.respondWith(
+      fetch(req).then((res) => {
+        if (res && res.status === 200) {
+          const copy = res.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
+        }
+        return res;
+      }).catch(() => caches.match(req).then((c) => c || caches.match('./index.html')))
+    );
+    return;
+  }
+
+  // Cache-first for static icons/images
   event.respondWith(
-    caches.match(event.request).then((cached) => {
+    caches.match(req).then((cached) => {
       if (cached) return cached;
-      return fetch(event.request).then((res) => {
+      return fetch(req).then((res) => {
         if (!res || res.status !== 200 || res.type !== 'basic') return res;
         const copy = res.clone();
-        caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+        caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
         return res;
-      }).catch(() => caches.match('./index.html'));
+      });
     })
   );
 });

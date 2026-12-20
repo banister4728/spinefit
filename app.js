@@ -3,6 +3,7 @@
   'use strict';
 
   const DATA = window.SPINEFIT_DATA;
+  const APP_VERSION = 'v1.11';
   const STORE_KEY = 'spinefit_state_v1';
   const RING_CIRCUM = 2 * Math.PI * 96; // 603.19
 
@@ -1678,7 +1679,9 @@
       </div>
 
       <div class="card" style="text-align:center;">
-        <div class="small muted">SpineFit v1.0 · Offline PWA · Built for Pixel 9a</div>
+        <div class="small muted" style="margin-bottom:10px;">SpineFit ${APP_VERSION} · Offline PWA · Built for Pixel 9a</div>
+        <button class="btn secondary sm" id="updateAppBtn">↻ Check for Update &amp; Refresh</button>
+        <div class="small muted" style="margin-top:7px;">Refreshes app files only — keeps all weights &amp; logs safe.</div>
       </div>
     `;
 
@@ -1720,6 +1723,25 @@
       syncTopbarIcons();
       renderGuide();
       toast('Data cleared');
+    });
+
+    el.querySelector('#updateAppBtn').addEventListener('click', async () => {
+      const btn = el.querySelector('#updateAppBtn');
+      btn.disabled = true;
+      btn.textContent = 'Updating...';
+      toast('Refreshing app files...');
+      try {
+        if ('caches' in window) {
+          const keys = await caches.keys();
+          await Promise.all(keys.map(k => caches.delete(k)));
+        }
+        if ('serviceWorker' in navigator) {
+          const regs = await navigator.serviceWorker.getRegistrations();
+          await Promise.all(regs.map(r => r.unregister()));
+        }
+      } catch {}
+      const cleanUrl = `${location.origin}${location.pathname}?refresh=${Date.now()}`;
+      location.replace(cleanUrl);
     });
   }
 
