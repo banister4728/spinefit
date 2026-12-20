@@ -23,12 +23,12 @@ window.SPINEFIT_DATA = {
     daily: {
       id: 'daily',
       title: 'Daily Mobility & Relief',
-      subtitle: '9 gentle moves · voice-paced · mild 2–3/10 stretch',
+      subtitle: '9 gentle moves · Standing → Kneeling → Lying · voice-paced',
       exercises: [
         {
           id: 'mob_chin_tuck',
           name: 'Gentle Chin Tucks',
-          region: 'Neck (C3–C7)',
+          region: 'Neck (C3–C7) · Standing / Seated',
           sets: 2,
           duration: 40,
           rest: 10,
@@ -54,7 +54,7 @@ window.SPINEFIT_DATA = {
         {
           id: 'mob_scap_squeeze',
           name: 'Shoulder Blade Squeezes',
-          region: 'Upper Back',
+          region: 'Upper Back · Standing / Seated',
           sets: 2,
           duration: 40,
           rest: 10,
@@ -78,35 +78,9 @@ window.SPINEFIT_DATA = {
           }
         },
         {
-          id: 'mob_open_book',
-          name: 'Side-Lying Open Books',
-          region: 'Thoracic Spine',
-          sets: 1,
-          duration: 42,
-          rest: 10,
-          sides: 'both',
-          repNote: '6 slow reps each side · 4s open, 3s return',
-          cues: [
-            'Lie on your side, knees bent and stacked (pillow between knees optional).',
-            'Keep knees glued together so your lower back stays quiet.',
-            'Open top arm smoothly toward the floor behind you, eyes following your hand.'
-          ],
-          avoid: 'Do NOT let the top knee lift and twist L4–5.',
-          voiceStart: 'Side-lying open books. Keep knees stacked. Six slow reps.',
-          pacing: {
-            type: 'reps',
-            count: 6,
-            cycleSec: 7,
-            cues: [
-              { at: 0, text: 'open', label: 'OPEN & ROTATE' },
-              { at: 4, text: 'Return', label: 'RETURN' }
-            ]
-          }
-        },
-        {
           id: 'mob_wall_angels',
           name: 'Wall Angels / Floor Slides',
-          region: 'Posture & Shoulders',
+          region: 'Posture & Shoulders · Standing',
           sets: 2,
           duration: 40,
           rest: 10,
@@ -130,21 +104,42 @@ window.SPINEFIT_DATA = {
           }
         },
         {
+          id: 'mob_upper_trap',
+          name: 'Gentle Upper Trap Tilt',
+          region: 'Neck (Optional) · Standing / Seated',
+          sets: 1,
+          duration: 25,
+          rest: 15,
+          sides: 'both',
+          repNote: '25s light hold each side',
+          cues: [
+            'Sit or stand tall and let the opposite arm hang heavy by your side.',
+            'Gently tilt one ear toward the same shoulder using only gravity.',
+            'Breathe slowly and keep jaw unclenched.'
+          ],
+          avoid: 'Do NOT pull your head with your hand. Skip if it causes arm tingling.',
+          voiceStart: 'Optional gentle neck tilt. Do not pull on your head.',
+          pacing: {
+            type: 'hold',
+            midText: 'Halfway. Keep opposite arm heavy.'
+          }
+        },
+        {
           id: 'mob_cat_camel',
           name: 'Cat-Camel (Mid-Range)',
-          region: 'Whole Spine',
+          region: 'Whole Spine · All-Fours',
           sets: 1,
           duration: 48,
-          rest: 10,
+          rest: 12,
           sides: 'single',
           repNote: '8 smooth cycles · 3s arch, 3s round',
           cues: [
-            'On hands and knees (pad knees if needed), hands under shoulders.',
+            'Move down to the mat on hands and knees (pad knees if needed), hands under shoulders.',
             'Move gently through the middle of the arch and round with slow breaths.',
             'Think motion and lubrication, not stretching to the limit.'
           ],
           avoid: 'Do NOT force extreme end-range arching or deep rounding.',
-          voiceStart: 'Gentle cat-camel. Mid-range only. Eight slow cycles.',
+          voiceStart: 'Down to the mat for gentle cat-camel. Mid-range only. Eight slow cycles.',
           pacing: {
             type: 'reps',
             count: 8,
@@ -158,10 +153,10 @@ window.SPINEFIT_DATA = {
         {
           id: 'mob_hip_flexor',
           name: 'Half-Kneeling Hip Flexor Stretch',
-          region: 'Hips (L4–5 Relief)',
+          region: 'Hips (L4–5 Relief) · Kneeling',
           sets: 2,
           duration: 35,
-          rest: 8,
+          rest: 12,
           sides: 'both',
           repNote: '35s hold each side',
           cues: [
@@ -177,21 +172,47 @@ window.SPINEFIT_DATA = {
           }
         },
         {
+          id: 'mob_open_book',
+          name: 'Side-Lying Open Books',
+          region: 'Thoracic Spine · Side-Lying',
+          sets: 1,
+          duration: 42,
+          rest: 12,
+          sides: 'both',
+          repNote: '6 slow reps each side · 4s open, 3s return',
+          cues: [
+            'Lie on your side, knees bent and stacked (pillow between knees optional).',
+            'Keep knees glued together so your lower back stays quiet.',
+            'Open top arm smoothly toward the floor behind you, eyes following your hand.'
+          ],
+          avoid: 'Do NOT let the top knee lift and twist L4–5.',
+          voiceStart: 'Roll onto your side for open books. Keep knees stacked. Six slow reps.',
+          pacing: {
+            type: 'reps',
+            count: 6,
+            cycleSec: 7,
+            cues: [
+              { at: 0, text: 'open', label: 'OPEN & ROTATE' },
+              { at: 4, text: 'Return', label: 'RETURN' }
+            ]
+          }
+        },
+        {
           id: 'mob_fig4',
           name: 'Lying Figure-4 Glute Stretch',
-          region: 'Glutes & Hips',
+          region: 'Glutes & Hips · On Back',
           sets: 2,
           duration: 35,
-          rest: 8,
+          rest: 12,
           sides: 'both',
           repNote: '35s hold each side',
           cues: [
-            'Lie on your back, cross one ankle over the opposite knee.',
+            'Roll onto your back, cross one ankle over the opposite knee.',
             'Gently draw the bottom thigh toward you until you feel a calm glute stretch.',
             'Keep head supported on a thin pillow if your chin tips up.'
           ],
           avoid: 'Keep your tailbone resting on the floor — do NOT curl your lower back up.',
-          voiceStart: 'Figure-4 glute stretch. Keep tailbone down on the floor.',
+          voiceStart: 'Onto your back for figure-4 glute stretch. Keep tailbone down on the floor.',
           pacing: {
             type: 'hold',
             midText: 'Halfway. Relax your shoulders and breathe.'
@@ -200,43 +221,22 @@ window.SPINEFIT_DATA = {
         {
           id: 'mob_hamstring',
           name: 'Lying Strap Hamstring Stretch',
-          region: 'Hamstrings (Safe)',
+          region: 'Hamstrings (Safe) · On Back',
           sets: 2,
           duration: 30,
-          rest: 8,
+          rest: 0,
           sides: 'both',
           repNote: '30s hold each side',
           cues: [
-            'Lie flat on your back (protects L4–5 compared with standing toe-touches).',
+            'Stay flat on your back (protects L4–5 compared with standing toe-touches).',
             'Loop a towel or strap around one foot and lift slowly.',
             'Stop at a mild 2–3/10 stretch in the back of the thigh.'
           ],
           avoid: 'Stop IMMEDIATELY before any tingling down your shin or ankle.',
-          voiceStart: 'Lying hamstring stretch. Mild tension only, stop before any tingling.',
+          voiceStart: 'Stay on your back for strap hamstring stretch. Mild tension only, stop before any tingling.',
           pacing: {
             type: 'hold',
             midText: 'Halfway. Keep the stretch gentle.'
-          }
-        },
-        {
-          id: 'mob_upper_trap',
-          name: 'Gentle Upper Trap Tilt',
-          region: 'Neck (Optional)',
-          sets: 1,
-          duration: 25,
-          rest: 5,
-          sides: 'both',
-          repNote: '25s light hold each side',
-          cues: [
-            'Sit tall and let the opposite arm hang heavy by your side.',
-            'Gently tilt one ear toward the same shoulder using only gravity.',
-            'Breathe slowly and keep jaw unclenched.'
-          ],
-          avoid: 'Do NOT pull your head with your hand. Skip if it causes arm tingling.',
-          voiceStart: 'Optional gentle neck tilt. Do not pull on your head.',
-          pacing: {
-            type: 'hold',
-            midText: 'Halfway. Keep opposite arm heavy.'
           }
         }
       ]
