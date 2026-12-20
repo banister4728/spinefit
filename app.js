@@ -719,7 +719,10 @@
             <div class="hero-eyebrow" id="mobRegion" style="margin-bottom:2px;"></div>
             <h2 style="margin:0;font-size:19px;font-weight:800;" id="mobTitle"></h2>
           </div>
-          <span class="badge teal" id="mobStepCounter"></span>
+          <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex-shrink:0;">
+            <span class="badge teal" id="mobStepCounter"></span>
+            <span class="small muted" id="mobTotalLeft" style="font-variant-numeric:tabular-nums;font-weight:700;white-space:nowrap;"></span>
+          </div>
         </div>
 
         <div class="ring-wrap">
@@ -752,7 +755,7 @@
 
       <div class="section-head">
         <h3 class="section-title">Routine Sequence</h3>
-        <span class="section-meta">${routine.exercises.length} exercises</span>
+        <span class="section-meta" id="mobSeqMeta" style="font-variant-numeric:tabular-nums;">${routine.exercises.length} exercises</span>
       </div>
       <div id="mobQueue"></div>
     `;
@@ -824,6 +827,12 @@
     document.getElementById('mobRegion').textContent = step.kind === 'rest' ? 'Rest & Breathe' : ex.region;
     document.getElementById('mobTitle').textContent = step.kind === 'rest' ? step.side : ex.name;
     document.getElementById('mobStepCounter').textContent = `${step.exIdx + 1} / ${routine.exercises.length}`;
+    const totalLeft = mob.remaining + mob.steps.slice(mob.idx + 1).reduce((a, s) => a + s.duration, 0);
+    const totalLeftStr = `${fmtTime(totalLeft)} left`;
+    const totalEl = document.getElementById('mobTotalLeft');
+    if (totalEl) totalEl.textContent = totalLeftStr;
+    const seqMeta = document.getElementById('mobSeqMeta');
+    if (seqMeta) seqMeta.textContent = `${routine.exercises.length} exercises · ${totalLeftStr}`;
     document.getElementById('mobPhase').textContent = step.kind === 'rest' ? 'REST' : step.kind === 'prep' ? (step.label === 'Get Ready' ? 'GET READY' : 'SWITCH') : (mob.running ? (ex.pacing && ex.pacing.type === 'reps' ? 'VOICE PACED' : 'HOLD') : 'READY');
     document.getElementById('mobTime').textContent = fmtTime(mob.remaining);
     document.getElementById('mobSide').textContent = step.kind === 'work' ? `${step.side} · ${ex.repNote}` : step.side;
