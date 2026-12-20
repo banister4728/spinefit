@@ -130,10 +130,10 @@ window.SPINEFIT_DATA = {
           name: 'Cat-Camel (Mid-Range)',
           region: 'Whole Spine · All-Fours',
           sets: 1,
-          duration: 48,
+          duration: 64,
           rest: 12,
           sides: 'single',
-          repNote: '8 smooth cycles · 3s arch, 3s round',
+          repNote: '8 smooth cycles · 4s arch, 4s round',
           cues: [
             'Move down to the mat on hands and knees (pad knees if needed), hands under shoulders.',
             'Move gently through the middle of the arch and round with slow breaths.',
@@ -144,10 +144,10 @@ window.SPINEFIT_DATA = {
           pacing: {
             type: 'reps',
             count: 8,
-            cycleSec: 6,
+            cycleSec: 8,
             cues: [
               { at: 0, text: 'gentle arch', label: 'GENTLE ARCH' },
-              { at: 3, text: 'Gentle round', label: 'GENTLE ROUND' }
+              { at: 4, text: 'Gentle round', label: 'GENTLE ROUND' }
             ]
           }
         },
@@ -350,10 +350,10 @@ window.SPINEFIT_DATA = {
           name: 'Gentle Cat-Camel',
           region: 'Spine · All-Fours',
           sets: 1,
-          duration: 36,
+          duration: 48,
           rest: 10,
           sides: 'single',
-          repNote: '6 slow cycles · 6s each',
+          repNote: '6 slow cycles · 4s arch, 4s round',
           cues: [
             'Down to the mat on hands and knees; smooth mid-range curve only.',
             'Move with calm, steady breaths.'
@@ -363,10 +363,10 @@ window.SPINEFIT_DATA = {
           pacing: {
             type: 'reps',
             count: 6,
-            cycleSec: 6,
+            cycleSec: 8,
             cues: [
               { at: 0, text: 'gentle arch', label: 'GENTLE ARCH' },
-              { at: 3, text: 'Gentle round', label: 'GENTLE ROUND' }
+              { at: 4, text: 'Gentle round', label: 'GENTLE ROUND' }
             ]
           }
         },
