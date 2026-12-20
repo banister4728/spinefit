@@ -372,8 +372,8 @@
       </button>
       <button class="action-row" data-launch="mobility:warmup">
         <div>
-          <div class="ar-title">Gym Warm-Up</div>
-          <div class="ar-sub">Run right before lifting Days A, B, or C</div>
+          <div class="ar-title">Home Warm-Up + Jog to Gym</div>
+          <div class="ar-sub">4 moves at home · 5-min slow jog to the gym</div>
         </div>
         <span class="badge sky">${routineMinutes('warmup')} min</span>
       </button>
@@ -973,7 +973,7 @@
             <h2 class="hero-title" style="font-size:20px;">${esc(day.title)}</h2>
             <p class="muted" style="margin-top:2px;">${doneSets} / ${totalSets} sets done</p>
           </div>
-          <button class="btn secondary sm" id="gymWarmupBtn">5m Warm-Up</button>
+          <button class="btn secondary sm" id="gymWarmupBtn">Warm-Up</button>
         </div>
         <div style="height:6px;background:rgba(148,163,184,0.18);border-radius:99px;overflow:hidden;margin-top:12px;">
           <div style="height:100%;width:${totalSets ? Math.round((doneSets / totalSets) * 100) : 0}%;background:linear-gradient(90deg,var(--accent),var(--green));transition:width 0.25s ease;"></div>

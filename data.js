@@ -316,60 +316,49 @@ window.SPINEFIT_DATA = {
     },
     warmup: {
       id: 'warmup',
-      title: '5-Min Gym Warm-Up',
-      subtitle: 'Run right before lifting Days A, B, or C',
+      title: 'Home Warm-Up + Jog to Gym',
+      subtitle: 'Standing → Mat at home · then 5-min slow jog to gym',
       exercises: [
         {
-          id: 'wu_walk',
-          name: 'Easy Walk or Bike',
-          region: 'Cardio Primer',
+          id: 'wu_band',
+          name: 'Light Band Pull-Aparts',
+          region: 'Upper Back · Standing (At Home)',
           sets: 1,
-          duration: 120,
-          rest: 10,
+          duration: 40,
+          rest: 12,
           sides: 'single',
-          repNote: '2 min light effort (3 min if cold)',
-          cues: ['Keep posture tall, relaxed cadence.', 'Just raise blood flow and warm joints.'],
-          avoid: 'Keep bike handlebars high enough so your neck isn’t craned up.',
-          voiceStart: 'Two minutes easy walk or stationary bike.',
-          pacing: {
-            type: 'hold',
-            midText: 'One minute left. Keep posture tall.'
-          }
-        },
-        {
-          id: 'wu_open_book',
-          name: 'Open Books (Thoracic)',
-          region: 'Upper Back',
-          sets: 1,
-          duration: 30,
-          rest: 5,
-          sides: 'both',
-          repNote: '6 slow reps/side · 5s each',
-          cues: ['Knees stacked together, rotate only the upper back.'],
-          avoid: 'Keep lower back still.',
-          voiceStart: 'Six open books per side.',
+          repNote: '10 light reps · 4s each',
+          cues: [
+            'Hands shoulder height, squeeze shoulder blades together and slightly down.',
+            'Keep neck long and jaw relaxed.'
+          ],
+          avoid: 'Avoid shrugging upward toward your ears.',
+          voiceStart: 'Start at home with ten light band pull-aparts. Shoulders down, neck long.',
           pacing: {
             type: 'reps',
-            count: 6,
-            cycleSec: 5,
+            count: 10,
+            cycleSec: 4,
             cues: [
-              { at: 0, text: 'open', label: 'OPEN' },
-              { at: 2.8, text: 'Return', label: 'RETURN' }
+              { at: 0, text: 'pull', label: 'PULL APART' },
+              { at: 2, text: 'Return', label: 'RETURN' }
             ]
           }
         },
         {
           id: 'wu_cat_camel',
           name: 'Gentle Cat-Camel',
-          region: 'Spine',
+          region: 'Spine · All-Fours',
           sets: 1,
           duration: 36,
-          rest: 5,
+          rest: 10,
           sides: 'single',
           repNote: '6 slow cycles · 6s each',
-          cues: ['Smooth mid-range curve only.'],
-          avoid: 'No forced end-range.',
-          voiceStart: 'Six gentle cat-camels.',
+          cues: [
+            'Down to the mat on hands and knees; smooth mid-range curve only.',
+            'Move with calm, steady breaths.'
+          ],
+          avoid: 'No forced end-range arching or deep rounding.',
+          voiceStart: 'Down to the mat for six gentle cat-camels.',
           pacing: {
             type: 'reps',
             count: 6,
@@ -381,17 +370,45 @@ window.SPINEFIT_DATA = {
           }
         },
         {
+          id: 'wu_open_book',
+          name: 'Open Books (Thoracic)',
+          region: 'Upper Back · Side-Lying',
+          sets: 1,
+          duration: 30,
+          rest: 10,
+          sides: 'both',
+          repNote: '6 slow reps/side · 5s each',
+          cues: [
+            'Roll onto your side with knees bent and stacked together.',
+            'Rotate only the upper back; keep lower back quiet.'
+          ],
+          avoid: 'Do NOT let top knee lift and twist L4–5.',
+          voiceStart: 'Roll onto your side. Six open books per side.',
+          pacing: {
+            type: 'reps',
+            count: 6,
+            cycleSec: 5,
+            cues: [
+              { at: 0, text: 'open', label: 'OPEN' },
+              { at: 2.8, text: 'Return', label: 'RETURN' }
+            ]
+          }
+        },
+        {
           id: 'wu_bridge',
           name: 'Bodyweight Glute Bridges',
-          region: 'Glutes',
+          region: 'Glutes · On Back',
           sets: 1,
           duration: 40,
-          rest: 5,
+          rest: 15,
           sides: 'single',
           repNote: '10 controlled reps · 4s each',
-          cues: ['Drive through heels, squeeze glutes to a straight line.', 'Exhale softly at the top.'],
+          cues: [
+            'Roll onto your back; drive through heels, squeeze glutes to a straight line.',
+            'Exhale softly at the top.'
+          ],
           avoid: 'Do NOT hyperextend lower back at the top.',
-          voiceStart: 'Ten bodyweight glute bridges. Stop at a straight line.',
+          voiceStart: 'Onto your back for ten glute bridges. Stop at a straight line.',
           pacing: {
             type: 'reps',
             count: 10,
@@ -403,25 +420,23 @@ window.SPINEFIT_DATA = {
           }
         },
         {
-          id: 'wu_band',
-          name: 'Light Band Pull-Aparts',
-          region: 'Upper Back',
+          id: 'wu_walk',
+          name: 'Slow Jog to Gym',
+          region: 'Cardio Primer · Outdoors',
           sets: 1,
-          duration: 40,
+          duration: 300,
           rest: 0,
           sides: 'single',
-          repNote: '10 light reps · 4s each',
-          cues: ['Hands shoulder height, squeeze shoulder blades together.', 'Long relaxed neck.'],
-          avoid: 'Avoid shrugging upward.',
-          voiceStart: 'Ten light band pull-aparts. Shoulders down, neck long.',
+          repNote: '5 min easy Zone 2 jog',
+          cues: [
+            'Short, soft steps — tall relaxed posture, eyes looking ahead.',
+            'Conversational pace just to warm up before lifting.'
+          ],
+          avoid: 'Switch to a brisk walk right away if your right shin/ankle tingles.',
+          voiceStart: 'Head out for an easy five-minute slow jog to the gym. Short, soft steps.',
           pacing: {
-            type: 'reps',
-            count: 10,
-            cycleSec: 4,
-            cues: [
-              { at: 0, text: 'pull', label: 'PULL APART' },
-              { at: 2, text: 'Return', label: 'RETURN' }
-            ]
+            type: 'hold',
+            midText: 'Halfway. About two and a half minutes to the gym.'
           }
         }
       ]
