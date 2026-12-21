@@ -7,7 +7,7 @@
   const MK_MAP = Object.create(null);
   MK_DB.forEach(e => { MK_MAP[String(e.id)] = e; });
   const FEDB = window.FEDB_DATA || { cdnBase: '', sf: {}, mk: {} };
-  const APP_VERSION = 'v1.18.0';
+  const APP_VERSION = 'v1.19.0';
   const STORE_KEY = 'spinefit_state_v1';
   const RING_CIRCUM = 2 * Math.PI * 96; // 603.19
   function getNative() {
@@ -517,8 +517,8 @@
       </button>
       <button class="action-row" data-launch="cardio:${state.cardioPlanId}">
         <div>
-          <div class="ar-title">Zone 2 Jog / Walk</div>
-          <div class="ar-sub">Est. HR ${z2.low}–${z2.high} bpm · Full-sentence talk test</div>
+          <div class="ar-title">Zone 2 — ${esc((DATA.cardioPlans.find(p => p.id === state.cardioPlanId) || DATA.cardioPlans[0]).label)}</div>
+          <div class="ar-sub">${esc((DATA.cardioPlans.find(p => p.id === state.cardioPlanId) || DATA.cardioPlans[0]).title)} · HR ${z2.low}–${z2.high} bpm</div>
         </div>
         <span class="badge sky">Timer</span>
       </button>
@@ -546,7 +546,7 @@
         state.gymDay = todaySched.ref;
         switchTab('gym');
       } else if (todaySched.type === 'cardio') {
-        state.cardioPlanId = todaySched.ref;
+        if (todaySched.ref && todaySched.ref !== 'current') state.cardioPlanId = todaySched.ref;
         switchTab('cardio');
       } else {
         state.mobilityMode = 'daily';
@@ -562,7 +562,7 @@
         const t = btn.dataset.dayType;
         const r = btn.dataset.dayRef;
         if (t === 'gym') { state.gymDay = r; switchTab('gym'); }
-        else if (t === 'cardio') { state.cardioPlanId = r; switchTab('cardio'); }
+        else if (t === 'cardio') { if (r && r !== 'current') state.cardioPlanId = r; switchTab('cardio'); }
         else { state.mobilityMode = 'daily'; switchTab('mobility'); }
       });
     });
@@ -2409,12 +2409,22 @@
     ensureCardioLoaded(state.cardioPlanId);
     const el = document.getElementById('view-cardio');
     const plan = DATA.cardioPlans.find(p => p.id === state.cardioPlanId) || DATA.cardioPlans[0];
+    const phase = plan.phase || 'p1';
+    const phasePlans = DATA.cardioPlans.filter(p => p.phase === phase);
     const z2 = calcZone2();
+    const prog = DATA.cardioProgression;
 
     el.innerHTML = `
       <div class="seg-bar">
-        ${DATA.cardioPlans.map(p => `<button class="seg-btn ${p.id === plan.id ? 'active' : ''}" data-cp="${p.id}">${esc(p.label)}</button>`).join('')}
+        <button class="seg-btn ${phase === 'p1' ? 'active' : ''}" data-cphase="p1">Wks 1–8 (0→5K)</button>
+        <button class="seg-btn ${phase === 'p2' ? 'active' : ''}" data-cphase="p2">Wks 9–16 (5K→10K)</button>
+        <button class="seg-btn ${phase === 'swap' ? 'active' : ''}" data-cphase="swap">Yellow Swap</button>
       </div>
+      ${phase !== 'swap' ? `
+        <div class="week-pill-grid">
+          ${phasePlans.map(p => `<button class="week-pill ${p.id === plan.id ? 'active' : ''}" data-cp="${p.id}">${esc(p.shortLabel || p.label)}</button>`).join('')}
+        </div>
+      ` : ''}
 
       <div class="card">
         <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
@@ -2484,7 +2494,37 @@
           ${DATA.jogTips.map(t => `<li>${esc(t)}</li>`).join('')}
         </ul>
       </div>
+
+      ${prog ? `
+        <div class="card">
+          <details class="prog-details">
+            <summary>
+              <span>📈 16-Week 10K Plan &amp; Fast-Track Rules</span>
+              <span class="prog-chev">▾</span>
+            </summary>
+            <div style="margin-top:10px;">
+              <p class="muted" style="margin-bottom:10px;">${esc(prog.structure)}</p>
+              <div class="hero-eyebrow" style="color:var(--green);margin-bottom:4px;">When You Can Progress Faster (Green Light)</div>
+              <ul class="cue-list" style="margin-bottom:10px;">
+                ${prog.fastTrack.map(r => `<li>${esc(r)}</li>`).join('')}
+              </ul>
+              <div class="avoid-line"><strong>Hold / Step Back:</strong> ${esc(prog.holdOrBack)}</div>
+            </div>
+          </details>
+        </div>
+      ` : ''}
     `;
+
+    el.querySelectorAll('[data-cphase]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const targetPhase = btn.dataset.cphase;
+        if (targetPhase === phase) return;
+        const first = targetPhase === 'p1' ? 'w1_2' : targetPhase === 'p2' ? 'continuous' : 'yellow';
+        state.cardioPlanId = first;
+        saveState();
+        renderCardio();
+      });
+    });
 
     el.querySelectorAll('[data-cp]').forEach(btn => {
       btn.addEventListener('click', () => {

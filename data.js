@@ -11,9 +11,9 @@ window.SPINEFIT_DATA = {
 
   weeklySchedule: [
     { day: 1, short: 'Mon', label: 'Gym — Full Body A', type: 'gym', ref: 'A', mins: '50–60 min', note: 'Plus Daily Mobility' },
-    { day: 2, short: 'Tue', label: 'Zone 2 Run / Walk', type: 'cardio', ref: 'w1_2', mins: '35–45 min', note: 'Keep conversational pace' },
+    { day: 2, short: 'Tue', label: 'Zone 2 Run / Walk', type: 'cardio', ref: 'current', mins: '35–65 min', note: 'Keep conversational pace' },
     { day: 3, short: 'Wed', label: 'Gym — Full Body B', type: 'gym', ref: 'B', mins: '50–60 min', note: 'Plus Daily Mobility' },
-    { day: 4, short: 'Thu', label: 'Zone 2 Run / Walk', type: 'cardio', ref: 'w1_2', mins: '35–45 min', note: 'Drop to walk if tingling' },
+    { day: 4, short: 'Thu', label: 'Zone 2 Run / Walk', type: 'cardio', ref: 'current', mins: '35–65 min', note: 'Drop to walk if tingling' },
     { day: 5, short: 'Fri', label: 'Gym — Full Body C', type: 'gym', ref: 'C', mins: '50–60 min', note: 'Plus Daily Mobility' },
     { day: 6, short: 'Sat', label: 'Optional Jog or Walk', type: 'cardio', ref: 'yellow', mins: '30–45 min', note: 'Only if feeling fresh' },
     { day: 0, short: 'Sun', label: 'Full Rest & Reset', type: 'rest', ref: 'daily', mins: '12–15 min', note: 'Daily Mobility only' }
@@ -859,48 +859,119 @@ window.SPINEFIT_DATA = {
   cardioPlans: [
     {
       id: 'w1_2',
+      phase: 'p1',
       label: 'Weeks 1–2',
+      shortLabel: 'Wks 1–2',
       title: 'Gentle Return (1 min / 2 min)',
-      summary: '9× (1m easy jog / 2m brisk walk) · 35 min',
+      summary: '9× (1m easy jog / 2m brisk walk) · 35 min (9m jog)',
       segments: buildIntervals(300, 9, 60, 120, 300)
     },
     {
       id: 'w3_4',
+      phase: 'p1',
       label: 'Weeks 3–4',
+      shortLabel: 'Wks 3–4',
       title: 'Building Rhythm (2 min / 1.5 min)',
-      summary: '9× (2m easy jog / 1.5m brisk walk) · 40 min',
+      summary: '9× (2m easy jog / 1.5m brisk walk) · 40 min (18m jog)',
       segments: buildIntervals(300, 9, 120, 90, 300)
     },
     {
       id: 'w5_6',
+      phase: 'p1',
       label: 'Weeks 5–6',
+      shortLabel: 'Wks 5–6',
       title: 'Steady Base (3.5 min / 1 min)',
-      summary: '8× (3.5m easy jog / 1m walk) · 45 min',
+      summary: '8× (3.5m easy jog / 1m walk) · 45 min (28m jog)',
       segments: buildIntervals(300, 8, 210, 60, 300)
     },
     {
       id: 'w7_8',
+      phase: 'p1',
       label: 'Weeks 7–8',
+      shortLabel: 'Wks 7–8',
       title: 'Longer Strides (6 min / 1 min)',
-      summary: '5× (6m easy jog / 1m walk) · 44 min',
+      summary: '5× (6m easy jog / 1m walk) · 44 min (30m jog)',
       segments: buildIntervals(300, 5, 360, 60, 300)
     },
     {
       id: 'continuous',
-      label: 'Week 9+',
-      title: 'Continuous Zone 2 Jog',
-      summary: '5m warm-up · 30m easy jog · 5m cool-down',
-      segments: [
-        { phase: 'warmup', label: 'Brisk Walk Warm-Up', duration: 300, cue: 'Tall posture, easy pace, wake up ankles.' },
-        { phase: 'jog', label: 'Easy Zone 2 Jog', duration: 1800, cue: 'Short soft steps, full-sentence talk test, eyes ahead.' },
-        { phase: 'cooldown', label: 'Easy Walk Cool-Down', duration: 300, cue: 'Drop heart rate gently; relaxed breathing.' }
-      ]
+      phase: 'p2',
+      label: 'Week 9',
+      shortLabel: 'Wk 9 · 5K',
+      title: '30-Min Continuous (~4.5–5K)',
+      summary: '5m WU · 30m easy jog · 5m CD · 40 min (also midweek run)',
+      segments: buildContinuous(300, 1800, 300, 'Short soft steps, full-sentence talk test, eyes ahead. Also use this for midweek easy runs in Wks 10–16.')
+    },
+    {
+      id: 'w10',
+      phase: 'p2',
+      label: 'Week 10',
+      shortLabel: 'Wk 10',
+      title: '35-Min Long Run (~5.5K)',
+      summary: '5m WU · 35m easy jog · 5m CD · 45 min',
+      segments: buildContinuous(300, 2100, 300, 'Hold Zone 2 comfortably. Keep midweek run(s) at 30 min (Week 9).')
+    },
+    {
+      id: 'w11',
+      phase: 'p2',
+      label: 'Week 11',
+      shortLabel: 'Wk 11',
+      title: '40-Min Long Run (~6–6.5K)',
+      summary: '5m WU · 40m easy jog · 5m CD · 50 min',
+      segments: buildContinuous(300, 2400, 300, 'Relaxed shoulders, light cadence. Optional 30–60s walk break at 20 min to unload L4–5.')
+    },
+    {
+      id: 'w12',
+      phase: 'p2',
+      label: 'Week 12',
+      shortLabel: 'Wk 12',
+      title: '46-Min Long Run (~7–7.5K)',
+      summary: '5m WU · 46m easy jog · 5m CD · 56 min',
+      segments: buildContinuous(300, 2760, 300, 'Stay patient early so cardiac drift stays small late. Optional 60s walk break halfway.')
+    },
+    {
+      id: 'w13',
+      phase: 'p2',
+      label: 'Week 13 (Cutback)',
+      shortLabel: 'Wk 13 ↻',
+      title: '35-Min Recovery Week (~5.5K)',
+      summary: '5m WU · 35m easy jog · 5m CD · 45 min (deload)',
+      segments: buildContinuous(300, 2100, 300, 'Intentional recovery week — lets tendons and L4–5 absorb your mileage before pushing to 10K.')
+    },
+    {
+      id: 'w14',
+      phase: 'p2',
+      label: 'Week 14',
+      shortLabel: 'Wk 14',
+      title: '52-Min Long Run (~8K)',
+      summary: '5m WU · 52m easy jog · 5m CD · 62 min',
+      segments: buildContinuous(300, 3120, 300, 'Sip water if warm. Optional 60s walk break every 15–20 min to decompress lower back.')
+    },
+    {
+      id: 'w15',
+      phase: 'p2',
+      label: 'Week 15',
+      shortLabel: 'Wk 15',
+      title: '58-Min Long Run (~9K)',
+      summary: '5m WU · 58m easy jog · 5m CD · 68 min',
+      segments: buildContinuous(300, 3480, 300, 'Final peak build! Keep pace gentle, full-sentence talk test, watch Garmin HR for late drift.')
+    },
+    {
+      id: 'w16',
+      phase: 'p2',
+      label: 'Week 16 (10K)',
+      shortLabel: 'Wk 16 🏆',
+      title: '65-Min 10K Goal Run (~10K)',
+      summary: '5m WU · 65m easy jog · 5m CD · 75 min',
+      segments: buildContinuous(300, 3900, 300, '10K goal run! Short soft steps in Zone 2 — finish at 65 min or when Garmin hits 10.0 km.')
     },
     {
       id: 'yellow',
+      phase: 'swap',
       label: 'Yellow-Flag Swap',
+      shortLabel: 'Yellow Swap',
       title: 'Low-Impact Zone 2 Walk / Bike',
-      summary: '5m easy · 30m steady incline walk / elliptical · 5m cool-down',
+      summary: '5m easy · 30m steady incline walk / elliptical · 5m cool-down · 40 min',
       segments: [
         { phase: 'warmup', label: 'Easy Start', duration: 300, cue: 'Keep handlebars high if cycling so neck stays neutral.' },
         { phase: 'walk', label: 'Steady Zone 2 Effort', duration: 1800, cue: 'Zero impact on L4–5. Conversational breathing.' },
@@ -908,6 +979,17 @@ window.SPINEFIT_DATA = {
       ]
     }
   ],
+
+  cardioProgression: {
+    structure: 'Run 2–3×/week. In Weeks 10–16, keep 1–2 midweek runs at Week 9 (30 min easy) and use the current week for your 1 weekly Long Run. Always take Week 13 cutback.',
+    fastTrack: [
+      '100% Green + 24h Rule: Zero right shin/ankle tingling during the run AND next-morning neck/back stiffness ≤ 2/10.',
+      'Garmin HR stays in Zone 2 cleanly: Little/no high-HR alerts and < 8 bpm cardiac drift from first half to second half.',
+      'Easy Talk Test (RPE ≤ 4/10): You finish feeling you could comfortably do another 10–15 minutes.',
+      'Minimum 2 clean runs at current step: Never skip a step — you can shorten Wks 1–8 from 2 weeks/step to 1 week/step, and keep Wks 10–16 capped at +5–7 min/week.'
+    ],
+    holdOrBack: 'Repeat the current week if you get a Yellow check-in (3–4/10 stiffness), late HR drift >10 bpm above Zone 2, or missed >7 days. Switch to Yellow-Flag Swap immediately for any Red shin/ankle tingling.'
+  },
 
   jogTips: [
     'Short, light cadence beats long heavy heel strikes (less L4–5 impact).',
@@ -981,4 +1063,12 @@ function buildIntervals(warmupSec, rounds, jogSec, walkSec, cooldownSec) {
     cue: 'Bring heart rate down smoothly; nice work!'
   });
   return segs;
+}
+
+function buildContinuous(warmupSec, jogSec, cooldownSec, jogCue) {
+  return [
+    { phase: 'warmup', label: 'Brisk Walk Warm-Up', duration: warmupSec, cue: 'Tall posture, easy pace, wake up hips & ankles.' },
+    { phase: 'jog', label: 'Easy Zone 2 Jog', duration: jogSec, cue: jogCue || 'Short soft steps, full-sentence talk test, eyes ahead.' },
+    { phase: 'cooldown', label: 'Easy Walk Cool-Down', duration: cooldownSec, cue: 'Drop heart rate gently; relaxed breathing.' }
+  ];
 }
