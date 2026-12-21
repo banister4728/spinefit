@@ -7,6 +7,7 @@ const FILES = [
   'index.html',
   'styles.css',
   'movekit-db.js',
+  'fedb-data.js',
   'data.js',
   'app.js',
   'manifest.json',
@@ -20,4 +21,13 @@ fs.mkdirSync(WWW, { recursive: true });
 for (const file of FILES) {
   fs.copyFileSync(path.join(ROOT, file), path.join(WWW, file));
 }
-console.log(`Prepared www/ with ${FILES.length} files.`);
+
+const mediaSrc = path.join(ROOT, 'exercise-media');
+const mediaDst = path.join(WWW, 'exercise-media');
+if (fs.existsSync(mediaSrc)) {
+  fs.cpSync(mediaSrc, mediaDst, { recursive: true });
+  const count = fs.readdirSync(mediaDst).length;
+  console.log(`Prepared www/ with ${FILES.length} files + ${count} offline exercise photos.`);
+} else {
+  console.log(`Prepared www/ with ${FILES.length} files.`);
+}

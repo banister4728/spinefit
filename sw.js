@@ -1,9 +1,10 @@
-const CACHE_NAME = 'spinefit-v14';
+const CACHE_NAME = 'spinefit-v15';
 const ASSETS = [
   './',
   './index.html',
   './styles.css',
   './movekit-db.js',
+  './fedb-data.js',
   './data.js',
   './app.js',
   './manifest.json',

@@ -19,6 +19,5 @@ Download the latest `SpineFit-v*.apk` from [GitHub Releases](https://github.com/
 - **Offline & Private** — All workout logs, weights, and notes stay locally on your device (`localStorage`) with JSON export/import backup
 
 ## Attribution
-Exercise data by [MoveKit](https://movekit.com), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
-
-*(Structured metadata from `movekit-dev/exercise-database` is used offline under CC BY 4.0. Watermarked preview media URLs are intentionally excluded; demo links open on MoveKit directly.)*
+- Exercise metadata by [MoveKit](https://movekit.com), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). *(Watermarked MoveKit preview media URLs are intentionally excluded; demo links open on MoveKit directly.)*
+- Embedded exercise photos and step-by-step instructions by [free-exercise-db](https://github.com/yuhonas/free-exercise-db) (Public Domain / Unlicense), matched via MoveKit's `crosswalk-free-exercise-db.json`.

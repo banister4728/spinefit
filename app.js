@@ -6,7 +6,8 @@
   const MK_DB = (window.MOVEKIT_DB && Array.isArray(window.MOVEKIT_DB.exercises)) ? window.MOVEKIT_DB.exercises : [];
   const MK_MAP = Object.create(null);
   MK_DB.forEach(e => { MK_MAP[String(e.id)] = e; });
-  const APP_VERSION = 'v1.14.0';
+  const FEDB = window.FEDB_DATA || { cdnBase: '', sf: {}, mk: {} };
+  const APP_VERSION = 'v1.15.0';
   const STORE_KEY = 'spinefit_state_v1';
   const RING_CIRCUM = 2 * Math.PI * 96; // 603.19
   function getNative() {
@@ -23,18 +24,40 @@
     return mk && mk.s ? `https://movekit.com/exercises/${encodeURIComponent(mk.s)}` : '';
   }
 
-  function renderMkMetaHtml(movekitId) {
+  function getFedbFor(ex, mk) {
+    if (ex && FEDB.sf && FEDB.sf[ex.id]) {
+      const s = FEDB.sf[ex.id];
+      return { imgs: s.imgs || [], inst: s.inst || [], isLocal: true };
+    }
+    const mid = (mk && mk.id) || (ex && ex.movekitId);
+    if (mid && FEDB.mk && FEDB.mk[String(mid)]) {
+      const m = FEDB.mk[String(mid)];
+      if (m.localImgs && m.localImgs.length) {
+        return { imgs: m.localImgs, inst: m.inst || [], isLocal: true };
+      }
+      const remote = (m.imgs || []).map(p => `${FEDB.cdnBase}${p}`);
+      return { imgs: remote, inst: m.inst || [], isLocal: false };
+    }
+    return null;
+  }
+
+  function renderMkMetaHtml(movekitId, exObj) {
     const mk = movekitId ? MK_MAP[String(movekitId)] : null;
-    if (!mk) return '';
-    const pm = (mk.pm || []).map(m => `<span class="badge teal">${esc(m)}</span>`).join('');
-    const sm = (mk.sm || []).slice(0, 3).map(m => `<span class="badge sky">${esc(m)}</span>`).join('');
-    const eq = (mk.eq || []).join(', ');
-    const metaBits = [eq, mk.df, mk.m].filter(Boolean).join(' · ');
+    const fedb = getFedbFor(exObj, mk);
+    if (!mk && !fedb) return '';
+    const pm = mk ? (mk.pm || []).map(m => `<span class="badge teal">${esc(m)}</span>`).join('') : '';
+    const sm = mk ? (mk.sm || []).slice(0, 3).map(m => `<span class="badge sky">${esc(m)}</span>`).join('') : '';
+    const eq = mk ? (mk.eq || []).join(', ') : '';
+    const metaBits = mk ? [eq, mk.df, mk.m].filter(Boolean).join(' · ') : '';
+    const infoBtnId = `info-${esc((exObj && exObj.id) || (mk && mk.id) || '')}`;
     return `
       <div class="mk-meta-box">
-        <div class="mk-tags">${pm}${sm}</div>
+        ${(pm || sm) ? `<div class="mk-tags">${pm}${sm}</div>` : ''}
         ${metaBits ? `<div class="small muted">${esc(metaBits)}</div>` : ''}
-        <a class="mk-link" href="${mkDemoUrl(mk)}" target="_blank" rel="noopener noreferrer">View demo on MoveKit ↗</a>
+        <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:2px;">
+          <button class="cue-toggle" data-open-info="${infoBtnId}" data-info-ex="${esc((exObj && exObj.id) || '')}" data-info-mk="${esc((mk && mk.id) || '')}" style="color:var(--accent);padding:2px 0;">ⓘ Photos &amp; full details</button>
+          ${mk ? `<a class="mk-link" style="margin-top:0;" href="${mkDemoUrl(mk)}" target="_blank" rel="noopener noreferrer">3D Demo ↗</a>` : ''}
+        </div>
       </div>
     `;
   }
@@ -1025,8 +1048,14 @@
     cuesEl.innerHTML = `
       <ul class="cue-list">${ex.cues.map(c => `<li>${esc(c)}</li>`).join('')}</ul>
       <div class="avoid-line">⚠️ ${esc(ex.avoid)}</div>
-      ${renderMkMetaHtml(ex.movekitId)}
+      ${renderMkMetaHtml(ex.movekitId, ex)}
     `;
+    const mobInfoBtn = cuesEl.querySelector('[data-open-info]');
+    if (mobInfoBtn) {
+      mobInfoBtn.addEventListener('click', () => {
+        openExerciseInfoModal({ ex, mk: ex.movekitId ? MK_MAP[String(ex.movekitId)] : null, allowAdd: false });
+      });
+    }
 
     const qEl = document.getElementById('mobQueue');
     qEl.innerHTML = routine.exercises.map((item, i) => {
@@ -1229,15 +1258,16 @@
         ${pinnedNote ? `<div class="pinned-note"><span>📌</span><span>${esc(pinnedNote)}</span></div>` : ''}
         ${progReady ? `<div class="prog-hint">⬆️ Hit top of range cleanly last time — try +1–2.5 kg if feeling Green!</div>` : ''}
         <div class="ex-actions-row">
-          <button class="cue-toggle" data-cue-toggle="${ex.id}">${cuesOpen ? '▾ Hide cues' : '▸ Form cues'}</button>
-          <button class="cue-toggle" data-note-toggle="${ex.id}" style="color:${sessionNote ? 'var(--yellow)' : 'var(--text-soft)'};">${notesOpen ? '▾ Hide notes' : (sessionNote ? '▸ Notes •' : '▸ Notes')}</button>
+          <button class="cue-toggle" data-cue-toggle="${ex.id}">${cuesOpen ? '▾ Hide cues' : '▸ Cues'}</button>
+          <button class="cue-toggle" data-note-toggle="${ex.id}" style="color:${sessionNote ? 'var(--yellow)' : 'var(--text-soft)'};">${notesOpen ? '▾ Notes' : (sessionNote ? '▸ Notes •' : '▸ Notes')}</button>
+          <button class="cue-toggle" data-info-open="${ex.id}" style="color:var(--accent);">ⓘ Info</button>
           <button class="cue-toggle" data-hist-open="${ex.id}" style="color:var(--sky);margin-left:auto;">📈 History${histCount ? ` (${histCount})` : ''}</button>
         </div>
         ${cuesOpen ? `
           <div class="cue-box">
             <ul class="cue-list">${ex.cues.map(c => `<li>${esc(c)}</li>`).join('')}</ul>
             <div class="avoid-line">⚠️ ${esc(ex.avoid)}</div>
-            ${renderMkMetaHtml(ex.movekitId)}
+            ${renderMkMetaHtml(ex.movekitId, ex)}
           </div>
         ` : ''}
         ${notesOpen ? `
@@ -1310,6 +1340,21 @@
         saveState();
       };
       ta.addEventListener('input', saveSess);
+    });
+
+    listEl.querySelectorAll('[data-info-open]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const ex = exercises.find(e => e.id === btn.dataset.infoOpen);
+        if (ex) openExerciseInfoModal({ ex, mk: ex.movekitId ? MK_MAP[String(ex.movekitId)] : null, allowAdd: false });
+      });
+    });
+
+    listEl.querySelectorAll('[data-open-info]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const ex = exercises.find(e => e.id === btn.dataset.infoEx);
+        const mk = btn.dataset.infoMk ? MK_MAP[String(btn.dataset.infoMk)] : null;
+        openExerciseInfoModal({ ex, mk, allowAdd: false });
+      });
     });
 
     listEl.querySelectorAll('[data-hist-open]').forEach(btn => {
@@ -1884,14 +1929,35 @@
   /* ---------------- 5. GUIDE, LIBRARY & HISTORY VIEW ---------------- */
   const libState = { query: '', muscle: '', equipment: '', hideCaution: false, limit: 40 };
 
-  function openMoveKitModal(mk) {
-    if (!mk) return;
-    const caution = isSpineCaution(mk);
-    document.getElementById('mkEyebrow').textContent = (mk.pm || []).join(' · ') || 'MoveKit Database';
-    document.getElementById('mkTitle').textContent = mk.n;
+  function openExerciseInfoModal({ ex = null, mk = null, allowAdd = true }) {
+    if (!ex && !mk) return;
+    const title = (ex && ex.name) || (mk && mk.n) || 'Exercise';
+    const caution = mk ? isSpineCaution(mk) : false;
+    const fedb = getFedbFor(ex, mk);
+    const eyebrow = (mk && (mk.pm || []).join(' · ')) || (ex && ex.region) || (ex && ex.detail) || 'Exercise Details';
+
+    document.getElementById('mkEyebrow').textContent = eyebrow;
+    document.getElementById('mkTitle').textContent = title;
     const body = document.getElementById('mkBody');
-    body.innerHTML = `
-      ${caution ? `<div class="avoid-line" style="margin-bottom:10px;">⚠️ <strong>Spine Caution (C3–C7 / L4–5):</strong> This movement pattern often loads or twists sensitive spine segments. Check with your doctor/physio before adding.</div>` : ''}
+
+    const hasImgs = fedb && fedb.imgs && fedb.imgs.length > 0;
+    const photoHtml = hasImgs ? `
+      <div class="ex-photo-box" id="exPhotoBox" title="Tap to switch Start/End photo">
+        <img id="exPhotoImg" src="${esc(fedb.imgs[0])}" alt="${esc(title)}" loading="lazy" />
+        <span class="ex-photo-badge" id="exPhotoBadge">${fedb.imgs.length > 1 ? 'Start (1/' + fedb.imgs.length + ')' : 'Photo'}${fedb.isLocal ? ' · Offline' : ''}</span>
+        ${fedb.imgs.length > 1 ? `<button type="button" class="ex-photo-toggle" id="exPhotoToggle">Switch ↻</button>` : ''}
+      </div>
+    ` : '';
+
+    const sfCuesHtml = (ex && ex.cues && ex.cues.length) ? `
+      <div class="cue-box" style="margin-top:0;margin-bottom:10px;">
+        <div class="hero-eyebrow" style="margin-bottom:4px;">Spine-Friendly Cues</div>
+        <ul class="cue-list">${ex.cues.map(c => `<li>${esc(c)}</li>`).join('')}</ul>
+        ${ex.avoid ? `<div class="avoid-line">⚠️ ${esc(ex.avoid)}</div>` : ''}
+      </div>
+    ` : '';
+
+    const mkMetaHtml = mk ? `
       <div class="mk-tags" style="margin-bottom:8px;">
         ${(mk.pm || []).map(m => `<span class="badge teal">${esc(m)}</span>`).join('')}
         ${(mk.sm || []).map(m => `<span class="badge sky">${esc(m)}</span>`).join('')}
@@ -1903,57 +1969,100 @@
         <div class="lib-kv"><div class="lib-kv-k">Pattern</div><div class="lib-kv-v">${esc((mk.mp || []).join(', ') || '—')}</div></div>
         <div class="lib-kv"><div class="lib-kv-k">Mechanic</div><div class="lib-kv-v">${esc([mk.m, mk.ft].filter(Boolean).join(' · ') || '—')}</div></div>
       </div>
-      ${(mk.a && mk.a.length) ? `<p class="muted" style="margin-bottom:10px;"><strong>Also known as:</strong> ${esc(mk.a.join(', '))}</p>` : ''}
-      ${mk.met ? `<p class="muted" style="margin-bottom:12px;">Est. energy: <strong>${esc(mk.met)} MET</strong></p>` : ''}
-      <a class="btn secondary full" href="${mkDemoUrl(mk)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none;margin-bottom:10px;">View 3D Demo on MoveKit ↗</a>
-      <div class="field-label" style="margin-top:6px;">Add to Gym Routine:</div>
-      <div class="btn-row">
-        <button class="btn primary sm" style="flex:1;" data-add-day="A">+ Day A</button>
-        <button class="btn primary sm" style="flex:1;" data-add-day="B">+ Day B</button>
-        <button class="btn primary sm" style="flex:1;" data-add-day="C">+ Day C</button>
+      ${(mk.a && mk.a.length) ? `<p class="muted" style="margin-bottom:8px;"><strong>Also known as:</strong> ${esc(mk.a.join(', '))}</p>` : ''}
+      ${mk.met ? `<p class="muted" style="margin-bottom:10px;">Est. energy: <strong>${esc(mk.met)} MET</strong></p>` : ''}
+    ` : '';
+
+    const fedbInstHtml = (fedb && fedb.inst && fedb.inst.length) ? `
+      <div class="cue-box" style="margin-top:0;margin-bottom:10px;">
+        <div class="hero-eyebrow" style="color:var(--sky);margin-bottom:4px;">Step-by-Step Instructions (Embedded)</div>
+        <ol class="inst-list">${fedb.inst.map(st => `<li>${esc(st)}</li>`).join('')}</ol>
       </div>
-      <div class="small muted" style="text-align:center;margin-top:12px;">Exercise data by MoveKit (movekit.com), CC BY 4.0</div>
+    ` : '';
+
+    body.innerHTML = `
+      ${caution ? `<div class="avoid-line" style="margin-bottom:10px;">⚠️ <strong>Spine Caution (C3–C7 / L4–5):</strong> This movement pattern often loads or twists sensitive spine segments. Check with your doctor/physio before adding.</div>` : ''}
+      ${photoHtml}
+      ${sfCuesHtml}
+      ${mkMetaHtml}
+      ${fedbInstHtml}
+      ${mk ? `<a class="btn secondary full" href="${mkDemoUrl(mk)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none;margin-bottom:10px;">View 3D Demo on MoveKit ↗</a>` : ''}
+      ${(allowAdd && mk) ? `
+        <div class="field-label" style="margin-top:6px;">Add to Gym Routine:</div>
+        <div class="btn-row">
+          <button class="btn primary sm" style="flex:1;" data-add-day="A">+ Day A</button>
+          <button class="btn primary sm" style="flex:1;" data-add-day="B">+ Day B</button>
+          <button class="btn primary sm" style="flex:1;" data-add-day="C">+ Day C</button>
+        </div>
+      ` : ''}
+      <div class="small muted" style="text-align:center;margin-top:12px;">Metadata: MoveKit (CC BY 4.0)${fedb ? ' · Photos &amp; steps: free-exercise-db (Public Domain)' : ''}</div>
     `;
-    body.querySelectorAll('[data-add-day]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const dKey = btn.dataset.addDay;
-        if (!state.customGymExercises[dKey]) state.customGymExercises[dKey] = [];
-        const newId = `mk_${mk.id}`;
-        const existing = getDayExercises(dKey).some(e => e.id === newId || String(e.movekitId) === String(mk.id));
-        if (existing) {
-          toast(`Already in Day ${dKey}`);
-          return;
-        }
-        state.customGymExercises[dKey].push({
-          id: newId,
-          movekitId: String(mk.id),
-          isCustom: true,
-          name: mk.n,
-          detail: `${(mk.eq || []).join(', ') || 'Gym'} · Added from MoveKit`,
-          sets: 3,
-          repRange: '10–12',
-          repMin: 10,
-          repMax: 12,
-          defaultRest: 75,
-          rpe: '6–7',
-          defaultWeight: (mk.eq || []).includes('Bodyweight') && mk.eq.length === 1 ? 'BW' : '',
-          cues: [
-            `Primary focus: ${(mk.pm || []).join(', ') || 'controlled movement'}.`,
-            'Keep neck neutral/long and ribs gently stacked over hips.',
-            'Leave 3–4 clean reps in the tank; smooth 2–3s lowering.'
-          ],
-          avoid: caution
-            ? '⚠️ Spine caution move — stop immediately if you feel neck/back pinching or tingling.'
-            : 'Stop immediately if any move spreads tingling into your arm, shin, or ankle.'
+
+    if (hasImgs) {
+      const box = body.querySelector('#exPhotoBox');
+      const img = body.querySelector('#exPhotoImg');
+      const badge = body.querySelector('#exPhotoBadge');
+      let imgIdx = 0;
+      img.addEventListener('error', () => { box.style.display = 'none'; });
+      if (fedb.imgs.length > 1) {
+        const flip = (e) => {
+          e.stopPropagation();
+          imgIdx = (imgIdx + 1) % fedb.imgs.length;
+          img.src = fedb.imgs[imgIdx];
+          badge.textContent = `${imgIdx === 0 ? 'Start' : 'End'} (${imgIdx + 1}/${fedb.imgs.length})${fedb.isLocal ? ' · Offline' : ''}`;
+        };
+        box.addEventListener('click', flip);
+        const tBtn = body.querySelector('#exPhotoToggle');
+        if (tBtn) tBtn.addEventListener('click', flip);
+      }
+    }
+
+    if (allowAdd && mk) {
+      body.querySelectorAll('[data-add-day]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const dKey = btn.dataset.addDay;
+          if (!state.customGymExercises[dKey]) state.customGymExercises[dKey] = [];
+          const newId = `mk_${mk.id}`;
+          const existing = getDayExercises(dKey).some(e => e.id === newId || String(e.movekitId) === String(mk.id));
+          if (existing) {
+            toast(`Already in Day ${dKey}`);
+            return;
+          }
+          state.customGymExercises[dKey].push({
+            id: newId,
+            movekitId: String(mk.id),
+            isCustom: true,
+            name: mk.n,
+            detail: `${(mk.eq || []).join(', ') || 'Gym'} · Added from MoveKit`,
+            sets: 3,
+            repRange: '10–12',
+            repMin: 10,
+            repMax: 12,
+            defaultRest: 75,
+            rpe: '6–7',
+            defaultWeight: (mk.eq || []).includes('Bodyweight') && mk.eq.length === 1 ? 'BW' : '',
+            cues: [
+              `Primary focus: ${(mk.pm || []).join(', ') || 'controlled movement'}.`,
+              'Keep neck neutral/long and ribs gently stacked over hips.',
+              'Leave 3–4 clean reps in the tank; smooth 2–3s lowering.'
+            ],
+            avoid: caution
+              ? '⚠️ Spine caution move — stop immediately if you feel neck/back pinching or tingling.'
+              : 'Stop immediately if any move spreads tingling into your arm, shin, or ankle.'
+          });
+          saveState();
+          document.getElementById('mkModal').classList.add('hidden');
+          toast(`Added ${mk.n} to Day ${dKey}`);
+          state.gymDay = dKey;
+          switchTab('gym');
         });
-        saveState();
-        document.getElementById('mkModal').classList.add('hidden');
-        toast(`Added ${mk.n} to Day ${dKey}`);
-        state.gymDay = dKey;
-        switchTab('gym');
       });
-    });
+    }
     document.getElementById('mkModal').classList.remove('hidden');
+  }
+
+  function openMoveKitModal(mk) {
+    openExerciseInfoModal({ ex: null, mk, allowAdd: true });
   }
 
   document.getElementById('mkClose').addEventListener('click', () => {
@@ -2042,7 +2151,7 @@
         </div>
         <div id="libResults"></div>
         <div class="card" style="text-align:center;">
-          <div class="small muted">Exercise data by <a href="https://movekit.com" target="_blank" rel="noopener noreferrer" style="color:var(--sky);">MoveKit</a>, licensed under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener nofollow" style="color:var(--sky);">CC BY 4.0</a>.</div>
+          <div class="small muted">Exercise metadata by <a href="https://movekit.com" target="_blank" rel="noopener noreferrer" style="color:var(--sky);">MoveKit</a> (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener nofollow" style="color:var(--sky);">CC BY 4.0</a>) · Photos &amp; instructions by <a href="https://github.com/yuhonas/free-exercise-db" target="_blank" rel="noopener noreferrer" style="color:var(--sky);">free-exercise-db</a> (Public Domain).</div>
         </div>
       `;
       el.querySelectorAll('[data-gm]').forEach(btn => {
@@ -2111,7 +2220,7 @@
 
       <div class="card" style="text-align:center;">
         <div class="small muted" style="margin-bottom:8px;">SpineFit ${esc(getInstalledVersionLabel())} · ${getNative() ? 'Android App' : 'Offline PWA'}</div>
-        <div class="small muted" style="margin-bottom:10px;">Exercise data by <a href="https://movekit.com" target="_blank" rel="noopener noreferrer" style="color:var(--sky);">MoveKit</a> (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener nofollow" style="color:var(--sky);">CC BY 4.0</a>)</div>
+        <div class="small muted" style="margin-bottom:10px;">Metadata: <a href="https://movekit.com" target="_blank" rel="noopener noreferrer" style="color:var(--sky);">MoveKit</a> (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener nofollow" style="color:var(--sky);">CC BY 4.0</a>) · Photos &amp; steps: free-exercise-db (Public Domain)</div>
         ${getNative() ? renderAndroidUpdatePanel() : `
           <button class="btn secondary sm" id="updateAppBtn">↻ Check for Update &amp; Refresh</button>
           <div class="small muted" style="margin-top:7px;">Refreshes app files only — keeps all weights &amp; logs safe.</div>

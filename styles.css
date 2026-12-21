@@ -804,6 +804,61 @@ html, body {
   transition: width 0.2s linear;
 }
 
+/* Embedded Exercise Photos & Step-by-Step Instructions */
+.ex-photo-box {
+  position: relative;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: #0f172a;
+  margin-bottom: 12px;
+  aspect-ratio: 3 / 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.ex-photo-box img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.ex-photo-badge {
+  position: absolute;
+  bottom: 8px;
+  left: 8px;
+  background: rgba(11, 17, 32, 0.82);
+  color: #e2e8f0;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 9px;
+  border-radius: 99px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  backdrop-filter: blur(6px);
+}
+.ex-photo-toggle {
+  position: absolute;
+  bottom: 8px;
+  right: 8px;
+  background: rgba(11, 17, 32, 0.82);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 99px;
+  border: 1px solid rgba(45, 212, 191, 0.4);
+  cursor: pointer;
+}
+.inst-list {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  font-size: 12.5px;
+  color: var(--text-soft);
+  line-height: 1.5;
+}
+.inst-list li { margin-bottom: 5px; }
+
 .sets-table {
   display: flex;
   flex-direction: column;
