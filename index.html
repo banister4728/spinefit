@@ -207,6 +207,34 @@
     </div>
   </div>
 
+  <!-- Garmin / BLE Heart Rate Sensor Picker Modal -->
+  <div class="modal-overlay hidden" id="hrModal" aria-modal="true" role="dialog">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <div>
+          <div class="modal-eyebrow">Bluetooth Heart Rate</div>
+          <h2 class="modal-title">Connect Garmin / HR Sensor</h2>
+        </div>
+        <button class="icon-btn" id="hrClose" aria-label="Close sensor picker">✕</button>
+      </div>
+      <div class="hr-tip-box">
+        <strong>On Garmin FR 70:</strong> Hold <strong>Upper-Left</strong> → <strong>Broadcast Heart Rate</strong> → press <strong>Upper-Right</strong>.
+        <div class="small muted" style="margin-top:3px;">Tip: enable <em>Broadcast Heart Rate</em> inside Run activity settings to auto-broadcast every jog.</div>
+      </div>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
+        <span class="small muted" id="hrModalStatus">Ready to scan</span>
+        <button class="btn secondary sm" id="hrRescanBtn">↻ Scan</button>
+      </div>
+      <div class="avoid-line hidden" id="hrModalError" style="margin:0 0 10px;"></div>
+      <div id="hrSavedSlot"></div>
+      <div id="hrDeviceList"></div>
+      <label style="display:flex;align-items:center;gap:8px;margin-top:10px;font-size:12.5px;color:var(--text-soft);cursor:pointer;">
+        <input type="checkbox" id="hrShowAllBle" />
+        Show all named Bluetooth devices
+      </label>
+    </div>
+  </div>
+
   <!-- Toast Notification -->
   <div class="toast hidden" id="toast" role="status"></div>
 

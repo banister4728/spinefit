@@ -7,7 +7,7 @@
   const MK_MAP = Object.create(null);
   MK_DB.forEach(e => { MK_MAP[String(e.id)] = e; });
   const FEDB = window.FEDB_DATA || { cdnBase: '', sf: {}, mk: {} };
-  const APP_VERSION = 'v1.17.1';
+  const APP_VERSION = 'v1.18.0';
   const STORE_KEY = 'spinefit_state_v1';
   const RING_CIRCUM = 2 * Math.PI * 96; // 603.19
   function getNative() {
@@ -68,6 +68,8 @@
       voice: true,
       sound: true,
       wakeLock: true,
+      hrVoiceAlerts: true,
+      lastHrDevice: null,
       restingHR: DATA.profile.defaultRestingHR,
       age: DATA.profile.defaultAge
     },
@@ -1730,7 +1732,7 @@
     document.getElementById('timerModal').classList.add('hidden');
   });
 
-  /* ---------------- 4. ZONE 2 CARDIO TIMER ---------------- */
+  /* ---------------- 4. ZONE 2 CARDIO TIMER & LIVE BLE HR ---------------- */
   const cardio = {
     planId: null,
     segs: [],
@@ -1741,6 +1743,575 @@
     lastSpoken: -1,
     intervalId: null
   };
+
+  const hr = {
+    status: 'disconnected', // 'disconnected' | 'connecting' | 'connected' | 'reconnecting'
+    scanning: false,
+    deviceName: '',
+    deviceAddress: '',
+    bpm: null,
+    contact: true,
+    lastReadingAt: 0,
+    stale: false,
+    error: '',
+    devices: new Map(), // address -> { address, name, rssi, hasHrService, bonded }
+    showAllBle: false,
+    webDevice: null,
+    webChar: null,
+    staleTimerId: null,
+    // Voice alert hysteresis
+    highSinceAt: 0,
+    inZoneSinceAt: 0,
+    lastAlertAt: 0,
+    alertedHigh: false,
+    lastSegSwitchAt: 0
+  };
+
+  const hrStats = {
+    samples: 0,
+    sum: 0,
+    min: 0,
+    max: 0,
+    totalSec: 0,
+    inZoneSec: 0,
+    aboveZoneSec: 0,
+    belowZoneSec: 0,
+    lastSampleAt: 0
+  };
+
+  function resetHrStats() {
+    hrStats.samples = 0;
+    hrStats.sum = 0;
+    hrStats.min = 0;
+    hrStats.max = 0;
+    hrStats.totalSec = 0;
+    hrStats.inZoneSec = 0;
+    hrStats.aboveZoneSec = 0;
+    hrStats.belowZoneSec = 0;
+    hrStats.lastSampleAt = 0;
+    hr.highSinceAt = 0;
+    hr.inZoneSinceAt = 0;
+    hr.lastAlertAt = 0;
+    hr.alertedHigh = false;
+  }
+
+  function getHrSummaryObject() {
+    if (hrStats.samples < 5) return null;
+    const avg = Math.round(hrStats.sum / hrStats.samples);
+    const pctIn = hrStats.totalSec > 0 ? Math.round((hrStats.inZoneSec / hrStats.totalSec) * 100) : 0;
+    return {
+      avg,
+      min: hrStats.min,
+      max: hrStats.max,
+      pctInZone: pctIn,
+      samples: hrStats.samples
+    };
+  }
+
+  function formatHrSummary() {
+    const s = getHrSummaryObject();
+    if (!s) return '';
+    return `Avg ${s.avg} · Max ${s.max} bpm · ${s.pctInZone}% in Z2`;
+  }
+
+  function classifyHr(bpm) {
+    const z2 = calcZone2();
+    if (bpm < z2.low) return { key: 'below', label: 'BELOW Z2', badge: 'sky', z2 };
+    if (bpm <= z2.high) return { key: 'in', label: 'IN ZONE 2 ✓', badge: 'green', z2 };
+    if (bpm <= z2.high + 8) return { key: 'high', label: 'ABOVE Z2', badge: 'yellow', z2 };
+    return { key: 'too_high', label: 'TOO HIGH', badge: 'red', z2 };
+  }
+
+  function startHrStaleTimer() {
+    stopHrStaleTimer();
+    hr.staleTimerId = setInterval(() => {
+      if (hr.status !== 'connected') return;
+      const nowStale = hr.lastReadingAt > 0 && (Date.now() - hr.lastReadingAt > 6000);
+      if (nowStale !== hr.stale) {
+        hr.stale = nowStale;
+        updateCardioHrDOM();
+      }
+    }, 2000);
+  }
+
+  function stopHrStaleTimer() {
+    if (hr.staleTimerId) {
+      clearInterval(hr.staleTimerId);
+      hr.staleTimerId = null;
+    }
+  }
+
+  function evaluateHrVoiceAlert(bpm) {
+    if (!state.settings.hrVoiceAlerts || !state.settings.voice || !cardio.running) return;
+    const seg = cardio.segs[cardio.idx];
+    if (!seg || seg.phase === 'warmup' || seg.phase === 'cooldown') return;
+    if (cardio.remaining <= 5) return;
+    const now = Date.now();
+    if (now - hr.lastSegSwitchAt < 8000) return;
+
+    const z2 = calcZone2();
+    if (bpm > z2.high) {
+      hr.inZoneSinceAt = 0;
+      if (!hr.highSinceAt) hr.highSinceAt = now;
+      if (now - hr.highSinceAt >= 12000 && now - hr.lastAlertAt >= 45000) {
+        const msg = bpm > z2.high + 8
+          ? `Heart rate ${bpm}. Too high for Zone 2. Slow down or walk.`
+          : `Heart rate ${bpm}. Slightly above Zone 2. Ease your pace.`;
+        playCue('tick');
+        speak(msg);
+        hr.lastAlertAt = now;
+        hr.alertedHigh = true;
+      }
+    } else if (bpm <= z2.high - 2) {
+      hr.highSinceAt = 0;
+      if (hr.alertedHigh) {
+        if (!hr.inZoneSinceAt) hr.inZoneSinceAt = now;
+        if (now - hr.inZoneSinceAt >= 5000) {
+          speak(`Back in Zone 2. ${bpm} beats per minute.`);
+          hr.alertedHigh = false;
+          hr.inZoneSinceAt = 0;
+        }
+      }
+    }
+  }
+
+  function onHrReading(bpm, contact = true) {
+    const val = Number(bpm);
+    if (!Number.isFinite(val) || val <= 25 || val >= 245) return;
+    const rounded = Math.round(val);
+    const now = Date.now();
+    hr.bpm = rounded;
+    hr.contact = !!contact;
+    hr.lastReadingAt = now;
+    hr.stale = false;
+
+    if (cardio.running) {
+      hrStats.samples++;
+      hrStats.sum += rounded;
+      hrStats.min = hrStats.min ? Math.min(hrStats.min, rounded) : rounded;
+      hrStats.max = Math.max(hrStats.max, rounded);
+      if (hrStats.lastSampleAt > 0) {
+        const dt = Math.min(3.0, Math.max(0.5, (now - hrStats.lastSampleAt) / 1000));
+        hrStats.totalSec += dt;
+        const z = classifyHr(rounded);
+        if (z.key === 'in') hrStats.inZoneSec += dt;
+        else if (z.key === 'below') hrStats.belowZoneSec += dt;
+        else hrStats.aboveZoneSec += dt;
+      }
+      hrStats.lastSampleAt = now;
+      evaluateHrVoiceAlert(rounded);
+    } else {
+      hrStats.lastSampleAt = 0;
+    }
+
+    updateCardioHrDOM();
+  }
+
+  function renderHrModalDOM() {
+    const modal = document.getElementById('hrModal');
+    if (!modal || modal.classList.contains('hidden')) return;
+    const statusEl = document.getElementById('hrModalStatus');
+    const errEl = document.getElementById('hrModalError');
+    const savedEl = document.getElementById('hrSavedSlot');
+    const listEl = document.getElementById('hrDeviceList');
+    const rescanBtn = document.getElementById('hrRescanBtn');
+
+    if (hr.status === 'connecting') statusEl.textContent = `Connecting to ${hr.deviceName || 'sensor'}...`;
+    else if (hr.status === 'reconnecting') statusEl.textContent = `Reconnecting to ${hr.deviceName || 'sensor'}...`;
+    else if (hr.scanning) statusEl.textContent = 'Scanning nearby Bluetooth sensors...';
+    else statusEl.textContent = 'Scan paused';
+
+    if (rescanBtn) {
+      rescanBtn.disabled = hr.scanning;
+      rescanBtn.textContent = hr.scanning ? 'Scanning...' : '↻ Scan';
+    }
+
+    if (hr.error) {
+      errEl.textContent = hr.error;
+      errEl.classList.remove('hidden');
+    } else {
+      errEl.classList.add('hidden');
+    }
+
+    const last = state.settings.lastHrDevice;
+    if (last && last.address) {
+      const suffix = last.address.slice(-5);
+      savedEl.innerHTML = `
+        <button class="hr-dev-btn live" data-hr-addr="${esc(last.address)}" data-hr-name="${esc(last.name || 'Garmin / HR Sensor')}">
+          <div>
+            <div class="hr-dev-name">Last Used: ${esc(last.name || 'HR Sensor')}</div>
+            <div class="hr-dev-meta">${esc(suffix)} · Tap to quick-connect</div>
+          </div>
+          <span class="badge teal">SAVED</span>
+        </button>
+      `;
+    } else {
+      savedEl.innerHTML = '';
+    }
+
+    const all = Array.from(hr.devices.values());
+    const shown = all
+      .filter(d => hr.showAllBle || d.hasHrService || d.bonded || /garmin|forerunner|fr\s*70|hrm|polar|wahoo|coros|suunto|watch|hr/i.test(d.name || ''))
+      .sort((a, b) => {
+        if (a.hasHrService !== b.hasHrService) return a.hasHrService ? -1 : 1;
+        if (a.bonded !== b.bonded) return a.bonded ? -1 : 1;
+        return (b.rssi || -999) - (a.rssi || -999);
+      });
+
+    if (shown.length === 0) {
+      listEl.innerHTML = `<p class="muted" style="padding:10px 2px;">${
+        hr.scanning
+          ? 'Looking for Garmin / BLE Heart Rate sensors... Make sure Broadcast Heart Rate is active on your watch.'
+          : 'No matching sensors found yet. Start Broadcast Heart Rate on your watch, then tap ↻ Scan (or toggle "Show all named Bluetooth devices").'
+      }</p>`;
+    } else {
+      listEl.innerHTML = shown.map(d => {
+        const suffix = (d.address || '').slice(-5);
+        const rssiText = d.rssi ? ` · ${d.rssi} dBm` : '';
+        const badge = d.hasHrService
+          ? `<span class="badge green">LIVE HR</span>`
+          : d.bonded ? `<span class="badge sky">PAIRED</span>` : `<span class="badge teal">BLE</span>`;
+        return `
+          <button class="hr-dev-btn ${d.hasHrService ? 'live' : ''}" data-hr-addr="${esc(d.address)}" data-hr-name="${esc(d.name || 'HR Sensor')}">
+            <div style="min-width:0;flex:1;">
+              <div class="hr-dev-name">${esc(d.name || 'HR Sensor')}</div>
+              <div class="hr-dev-meta">${esc(suffix)}${esc(rssiText)}</div>
+            </div>
+            ${badge}
+          </button>
+        `;
+      }).join('');
+    }
+
+    const bindConnect = (root) => {
+      root.querySelectorAll('[data-hr-addr]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const addr = btn.dataset.hrAddr;
+          const name = btn.dataset.hrName || 'HR Sensor';
+          const n = getNative();
+          if (n && typeof n.connectHrDevice === 'function') {
+            hr.deviceAddress = addr;
+            hr.deviceName = name;
+            hr.error = '';
+            hr.status = 'connecting';
+            renderHrModalDOM();
+            updateCardioHrDOM();
+            n.connectHrDevice(addr);
+          }
+        });
+      });
+    };
+    bindConnect(savedEl);
+    bindConnect(listEl);
+  }
+
+  function closeHrModal() {
+    const n = getNative();
+    if (n && typeof n.stopHrScan === 'function') {
+      try { n.stopHrScan(); } catch {}
+    }
+    hr.scanning = false;
+    document.getElementById('hrModal').classList.add('hidden');
+  }
+
+  window.__sfHrEvent = (ev) => {
+    if (!ev || !ev.type) return;
+    if (ev.type === 'scan_started') {
+      hr.scanning = true;
+      hr.error = '';
+      hr.devices.clear();
+      renderHrModalDOM();
+      updateCardioHrDOM();
+    } else if (ev.type === 'scan_stopped') {
+      hr.scanning = false;
+      renderHrModalDOM();
+      updateCardioHrDOM();
+    } else if (ev.type === 'device_found') {
+      const addr = ev.address || '';
+      if (!addr) return;
+      const prev = hr.devices.get(addr);
+      hr.devices.set(addr, {
+        address: addr,
+        name: (ev.name && ev.name !== 'HR Sensor') ? ev.name : (prev ? prev.name : (ev.name || 'HR Sensor')),
+        rssi: ev.rssi || (prev ? prev.rssi : 0),
+        hasHrService: !!(ev.hasHrService || (prev && prev.hasHrService)),
+        bonded: !!(ev.bonded || (prev && prev.bonded))
+      });
+      renderHrModalDOM();
+    } else if (ev.type === 'connecting') {
+      hr.status = 'connecting';
+      hr.deviceAddress = ev.address || hr.deviceAddress;
+      hr.deviceName = ev.name || hr.deviceName;
+      hr.error = '';
+      renderHrModalDOM();
+      updateCardioHrDOM();
+    } else if (ev.type === 'reconnecting') {
+      hr.status = 'reconnecting';
+      hr.deviceName = ev.name || hr.deviceName;
+      hr.error = '';
+      renderHrModalDOM();
+      updateCardioHrDOM();
+    } else if (ev.type === 'connected') {
+      hr.status = 'connected';
+      hr.scanning = false;
+      hr.deviceAddress = ev.address || hr.deviceAddress;
+      hr.deviceName = ev.name || hr.deviceName || 'Garmin / HR Sensor';
+      hr.error = '';
+      hr.stale = false;
+      hr.lastReadingAt = 0;
+      if (hr.deviceAddress) {
+        state.settings.lastHrDevice = { address: hr.deviceAddress, name: hr.deviceName };
+        saveState();
+      }
+      startHrStaleTimer();
+      document.getElementById('hrModal').classList.add('hidden');
+      toast(`Connected to ${hr.deviceName}`);
+      updateCardioHrDOM();
+    } else if (ev.type === 'bpm') {
+      onHrReading(ev.bpm, ev.contact !== false);
+    } else if (ev.type === 'disconnected') {
+      hr.status = 'disconnected';
+      hr.bpm = null;
+      hr.stale = false;
+      hr.lastReadingAt = 0;
+      stopHrStaleTimer();
+      if (ev.message && ev.message !== 'Heart rate sensor disconnected.') {
+        hr.error = ev.message;
+        toast(ev.message);
+      } else {
+        toast('HR sensor disconnected');
+      }
+      renderHrModalDOM();
+      updateCardioHrDOM();
+    } else if (ev.type === 'error') {
+      hr.error = ev.message || 'Bluetooth error.';
+      if (hr.status !== 'connected') hr.status = 'disconnected';
+      hr.scanning = false;
+      const modal = document.getElementById('hrModal');
+      if (modal && !modal.classList.contains('hidden')) {
+        renderHrModalDOM();
+      } else {
+        toast(hr.error);
+      }
+      updateCardioHrDOM();
+    }
+  };
+
+  function parseWebHrDataView(dv) {
+    if (!dv || dv.byteLength < 2) return null;
+    const flags = dv.getUint8(0);
+    const is16Bit = (flags & 0x01) !== 0;
+    if (is16Bit && dv.byteLength < 3) return null;
+    const bpm = is16Bit ? dv.getUint16(1, true) : dv.getUint8(1);
+    const contactBits = (flags >> 1) & 0x03;
+    return { bpm, contact: contactBits !== 2 };
+  }
+
+  async function connectWebBluetoothHr() {
+    try {
+      hr.status = 'connecting';
+      hr.error = '';
+      updateCardioHrDOM();
+      const device = await navigator.bluetooth.requestDevice({
+        filters: [{ services: ['heart_rate'] }],
+        optionalServices: ['heart_rate']
+      });
+      hr.webDevice = device;
+      hr.deviceName = device.name || 'BLE HR Sensor';
+      hr.deviceAddress = device.id || '';
+      device.addEventListener('gattserverdisconnected', () => {
+        hr.status = 'disconnected';
+        hr.bpm = null;
+        hr.stale = false;
+        hr.webChar = null;
+        stopHrStaleTimer();
+        toast('HR sensor disconnected');
+        updateCardioHrDOM();
+      });
+      const server = await device.gatt.connect();
+      const service = await server.getPrimaryService('heart_rate');
+      const ch = await service.getCharacteristic('heart_rate_measurement');
+      hr.webChar = ch;
+      await ch.startNotifications();
+      ch.addEventListener('characteristicvaluechanged', (e) => {
+        const parsed = parseWebHrDataView(e.target.value);
+        if (parsed) onHrReading(parsed.bpm, parsed.contact);
+      });
+      hr.status = 'connected';
+      hr.stale = false;
+      hr.lastReadingAt = 0;
+      startHrStaleTimer();
+      toast(`Connected to ${hr.deviceName}`);
+      updateCardioHrDOM();
+    } catch (e) {
+      hr.status = 'disconnected';
+      if (e && e.name !== 'NotFoundError') {
+        hr.error = e.message || 'Could not connect to heart rate sensor.';
+        toast(hr.error);
+      }
+      updateCardioHrDOM();
+    }
+  }
+
+  function openHrConnectFlow() {
+    const n = getNative();
+    if (n && typeof n.startHrScan === 'function') {
+      hr.error = '';
+      document.getElementById('hrShowAllBle').checked = hr.showAllBle;
+      document.getElementById('hrModal').classList.remove('hidden');
+      renderHrModalDOM();
+      n.startHrScan();
+      return;
+    }
+    if (navigator.bluetooth && typeof navigator.bluetooth.requestDevice === 'function') {
+      connectWebBluetoothHr();
+      return;
+    }
+    toast('Live BLE HR requires the SpineFit Android app or Chrome on Android.');
+  }
+
+  function quickReconnectLastHr() {
+    const last = state.settings.lastHrDevice;
+    const n = getNative();
+    if (!last || !last.address || !n || typeof n.connectHrDevice !== 'function') {
+      openHrConnectFlow();
+      return;
+    }
+    hr.deviceAddress = last.address;
+    hr.deviceName = last.name || 'HR Sensor';
+    hr.status = 'connecting';
+    hr.error = '';
+    updateCardioHrDOM();
+    n.connectHrDevice(last.address);
+  }
+
+  function disconnectHrSensor() {
+    const n = getNative();
+    if (n && typeof n.disconnectHr === 'function') {
+      try { n.disconnectHr(); } catch {}
+    } else if (hr.webDevice && hr.webDevice.gatt && hr.webDevice.gatt.connected) {
+      try { hr.webDevice.gatt.disconnect(); } catch {}
+    }
+    hr.status = 'disconnected';
+    hr.bpm = null;
+    hr.stale = false;
+    hr.lastReadingAt = 0;
+    stopHrStaleTimer();
+    updateCardioHrDOM();
+  }
+
+  function updateCardioHrDOM() {
+    if (state.activeTab !== 'cardio') return;
+    const bar = document.getElementById('cardioHrBar');
+    if (!bar) return;
+
+    const z2 = calcZone2();
+    const isNative = !!(getNative() && typeof getNative().startHrScan === 'function');
+    const last = state.settings.lastHrDevice;
+
+    if (hr.status === 'connected') {
+      const hasBpm = hr.bpm !== null && !hr.stale;
+      const cls = hasBpm ? classifyHr(hr.bpm) : null;
+      bar.className = `hr-live-bar ${cls ? `zone-${cls.key}` : ''}`;
+
+      const minTick = Math.max(50, z2.low - 25);
+      const maxTick = z2.high + 25;
+      const span = Math.max(10, maxTick - minTick);
+      const belowPct = Math.max(0, Math.min(100, ((z2.low - minTick) / span) * 100));
+      const inPct = Math.max(0, Math.min(100 - belowPct, ((z2.high - z2.low) / span) * 100));
+      const abovePct = Math.max(0, 100 - belowPct - inPct);
+      const markerPct = hasBpm ? Math.max(2, Math.min(98, ((hr.bpm - minTick) / span) * 100)) : 50;
+
+      const badgeHtml = !hasBpm
+        ? `<span class="badge sky">${hr.stale ? 'SIGNAL PAUSED' : 'WAITING...'}</span>`
+        : (!hr.contact ? `<span class="badge yellow">CHECK FIT</span>` : `<span class="badge ${cls.badge}">${esc(cls.label)}</span>`);
+
+      const summary = formatHrSummary();
+      const beatDur = hasBpm ? `${Math.max(0.35, 60 / hr.bpm).toFixed(2)}s` : '1s';
+
+      bar.innerHTML = `
+        <div class="hr-bpm-row">
+          <div class="hr-bpm-left">
+            <span class="hr-heart ${hasBpm ? 'beating' : ''}" style="animation-duration:${beatDur};">❤️</span>
+            <span class="hr-bpm-val">${hasBpm ? hr.bpm : '--'}</span>
+            <span class="hr-bpm-unit">bpm</span>
+          </div>
+          <div class="hr-bpm-right">
+            ${badgeHtml}
+            <button class="btn ghost sm" id="hrDisconnectBtn" style="padding:5px 9px;min-height:30px;font-size:11px;">Disconnect</button>
+          </div>
+        </div>
+        <div class="hr-gauge-wrap">
+          <div class="hr-gauge">
+            <div class="hr-gauge-seg below" style="width:${belowPct.toFixed(1)}%;"></div>
+            <div class="hr-gauge-seg in" style="width:${inPct.toFixed(1)}%;"></div>
+            <div class="hr-gauge-seg above" style="width:${abovePct.toFixed(1)}%;"></div>
+            ${hasBpm ? `<div class="hr-gauge-marker" style="left:${markerPct.toFixed(1)}%;"></div>` : ''}
+          </div>
+          <div class="hr-gauge-ticks">
+            <span>${minTick}</span>
+            <span style="color:var(--green);font-weight:700;">Z2: ${z2.low}–${z2.high}</span>
+            <span>${maxTick}</span>
+          </div>
+        </div>
+        <div class="hr-stats-line">
+          <span>${esc(hr.deviceName || 'HR Sensor')}</span>
+          <span>${summary ? esc(summary) : 'Start timer to record HR stats'}</span>
+        </div>
+      `;
+      const discBtn = bar.querySelector('#hrDisconnectBtn');
+      if (discBtn) discBtn.addEventListener('click', disconnectHrSensor);
+      return;
+    }
+
+    bar.className = 'hr-live-bar';
+    if (hr.status === 'connecting' || hr.status === 'reconnecting') {
+      bar.innerHTML = `
+        <div class="hr-idle-row">
+          <div class="small" style="color:var(--sky);font-weight:700;">
+            ${hr.status === 'reconnecting' ? `↻ Reconnecting to ${esc(hr.deviceName || 'sensor')}...` : `Connecting to ${esc(hr.deviceName || 'sensor')}...`}
+          </div>
+          <button class="btn ghost sm" id="hrDisconnectBtn" style="min-height:32px;">Cancel</button>
+        </div>
+      `;
+      const cancelBtn = bar.querySelector('#hrDisconnectBtn');
+      if (cancelBtn) cancelBtn.addEventListener('click', disconnectHrSensor);
+      return;
+    }
+
+    bar.innerHTML = `
+      <div class="hr-idle-row">
+        <div style="min-width:0;">
+          <div style="font-size:13px;font-weight:700;">❤️ Live Garmin / HR Sensor</div>
+          <div class="small muted">Target Z2: ${z2.low}–${z2.high} bpm</div>
+        </div>
+        <div class="hr-idle-btns">
+          ${(isNative && last && last.address)
+            ? `<button class="btn secondary sm" id="hrQuickReconnectBtn" title="Reconnect ${esc(last.name || 'last sensor')}">↻ ${esc((last.name || 'Saved').split(' ')[0])}</button>`
+            : ''}
+          <button class="btn primary sm" id="hrConnectBtn">Connect HR</button>
+        </div>
+      </div>
+    `;
+    const connBtn = bar.querySelector('#hrConnectBtn');
+    if (connBtn) connBtn.addEventListener('click', openHrConnectFlow);
+    const qBtn = bar.querySelector('#hrQuickReconnectBtn');
+    if (qBtn) qBtn.addEventListener('click', quickReconnectLastHr);
+  }
+
+  document.getElementById('hrClose').addEventListener('click', closeHrModal);
+  document.getElementById('hrRescanBtn').addEventListener('click', () => {
+    const n = getNative();
+    if (n && typeof n.startHrScan === 'function') {
+      hr.error = '';
+      renderHrModalDOM();
+      n.startHrScan();
+    }
+  });
+  document.getElementById('hrShowAllBle').addEventListener('change', (e) => {
+    hr.showAllBle = e.target.checked;
+    renderHrModalDOM();
+  });
 
   function ensureCardioLoaded(planId) {
     if (cardio.planId === planId && cardio.segs.length) return;
@@ -1759,6 +2330,7 @@
   }
 
   function announceCardioSeg(seg) {
+    hr.lastSegSwitchAt = Date.now();
     const mins = seg.duration >= 60 ? `${(seg.duration / 60).toFixed(seg.duration % 60 === 0 ? 0 : 1)} minutes` : `${seg.duration} seconds`;
     if (seg.phase === 'jog') {
       playCue('jog');
@@ -1782,9 +2354,12 @@
       if (cardio.idx >= cardio.segs.length) {
         cardio.idx = 0;
         cardio.remaining = cardio.segs[0].duration;
+        resetHrStats();
       }
       cardio.running = true;
       const fresh = Math.abs(cardio.remaining - cardio.segs[cardio.idx].duration) < 0.05;
+      if (fresh && cardio.idx === 0) resetHrStats();
+      hrStats.lastSampleAt = 0;
       cardio.endAt = Date.now() + cardio.remaining * 1000;
       cardio.lastSpoken = -1;
       if (fresh) announceCardioSeg(cardio.segs[cardio.idx]);
@@ -1808,11 +2383,13 @@
             playCue('done');
             const plan = DATA.cardioPlans.find(p => p.id === cardio.planId);
             speak('Zone 2 session complete. Great work.');
+            const hrText = formatHrSummary();
             openFinishModal({
               type: 'cardio',
               ref: plan.id,
               title: `Zone 2 — ${plan.title}`,
-              summary: plan.summary
+              summary: hrText ? `${plan.summary} · ${hrText}` : plan.summary,
+              hrSummary: getHrSummaryObject()
             });
           }
           updateCardioDOM();
@@ -1849,6 +2426,8 @@
         </div>
 
         <div class="seg-strip" id="cardioStrip"></div>
+
+        <div class="hr-live-bar" id="cardioHrBar"></div>
 
         <div class="ring-wrap">
           <svg viewBox="0 0 220 220" class="timer-ring">
@@ -1893,6 +2472,10 @@
             <input id="ageInput" class="input" type="number" inputmode="numeric" min="18" max="90" value="${state.settings.age}" />
           </div>
         </div>
+        <label style="display:flex;align-items:center;gap:8px;margin-top:10px;font-size:12.5px;color:var(--text-soft);cursor:pointer;">
+          <input type="checkbox" id="hrVoiceAlertsChk" ${state.settings.hrVoiceAlerts ? 'checked' : ''} />
+          Voice alerts when heart rate stays above Zone 2 (12s hold, 45s cooldown)
+        </label>
       </div>
 
       <div class="card">
@@ -1931,7 +2514,9 @@
       stopCardio();
       cardio.idx = 0;
       cardio.remaining = cardio.segs[0].duration;
+      resetHrStats();
       updateCardioDOM();
+      updateCardioHrDOM();
       toast('Timer reset');
     });
     el.querySelector('#cardioTingling').addEventListener('click', () => {
@@ -1945,12 +2530,20 @@
     });
     el.querySelector('#cardioLog').addEventListener('click', () => {
       stopCardio();
+      const hrText = formatHrSummary();
       openFinishModal({
         type: 'cardio',
         ref: plan.id,
         title: `Zone 2 — ${plan.title}`,
-        summary: plan.summary
+        summary: hrText ? `${plan.summary} · ${hrText}` : plan.summary,
+        hrSummary: getHrSummaryObject()
       });
+    });
+
+    el.querySelector('#hrVoiceAlertsChk').addEventListener('change', (e) => {
+      state.settings.hrVoiceAlerts = e.target.checked;
+      saveState();
+      toast(e.target.checked ? 'HR Zone 2 voice alerts ON' : 'HR Zone 2 voice alerts OFF');
     });
 
     el.querySelector('#rhrInput').addEventListener('change', (e) => {
@@ -1965,6 +2558,7 @@
     });
 
     updateCardioDOM();
+    updateCardioHrDOM();
   }
 
   function updateCardioDOM() {
@@ -2411,7 +3005,8 @@
       title: pendingFinish.title,
       summary: pendingFinish.summary || '',
       traffic: selectedTraffic,
-      note: document.getElementById('fmNotes').value.trim()
+      note: document.getElementById('fmNotes').value.trim(),
+      ...(pendingFinish.hrSummary ? { hrSummary: pendingFinish.hrSummary } : {})
     });
     if (pendingFinish.onSaved) pendingFinish.onSaved(selectedTraffic);
     saveState();

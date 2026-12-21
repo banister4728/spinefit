@@ -1,12 +1,32 @@
 package com.banister.spinefit;
 
+import android.Manifest;
+import android.annotation.SuppressLint;
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothDevice;
+import android.bluetooth.BluetoothGatt;
+import android.bluetooth.BluetoothGattCallback;
+import android.bluetooth.BluetoothGattCharacteristic;
+import android.bluetooth.BluetoothGattDescriptor;
+import android.bluetooth.BluetoothGattService;
+import android.bluetooth.BluetoothManager;
+import android.bluetooth.BluetoothProfile;
+import android.bluetooth.le.BluetoothLeScanner;
+import android.bluetooth.le.ScanCallback;
+import android.bluetooth.le.ScanRecord;
+import android.bluetooth.le.ScanResult;
+import android.bluetooth.le.ScanSettings;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.ParcelUuid;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.os.VibratorManager;
@@ -17,6 +37,9 @@ import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 
+import androidx.annotation.NonNull;
+import androidx.core.app.ActivityCompat;
+import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
 import androidx.core.view.WindowCompat;
 
@@ -30,17 +53,44 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.List;
 import java.util.Locale;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitListener {
+    private static final int REQ_BLE_PERMS = 4728;
+    private static final long HR_SCAN_TIMEOUT_MS = 15000L;
+    private static final long HR_RECONNECT_DELAY_MS = 2000L;
+    private static final int HR_MAX_RECONNECT_ATTEMPTS = 3;
+    private static final UUID UUID_HR_SERVICE = UUID.fromString("0000180d-0000-1000-8000-00805f9b34fb");
+    private static final UUID UUID_HR_MEASUREMENT = UUID.fromString("00002a37-0000-1000-8000-00805f9b34fb");
+    private static final UUID UUID_CCCD = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb");
+
     private TextToSpeech tts;
     private boolean ttsReady = false;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private volatile boolean downloadInFlight = false;
     private File pendingApkFile = null;
     private boolean awaitingInstallPermission = false;
+
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final Object hrLock = new Object();
+    private BluetoothGatt hrGatt = null;
+    private BluetoothLeScanner hrScanner = null;
+    private ScanCallback hrScanCallback = null;
+    private volatile boolean hrScanning = false;
+    private volatile boolean hrUserDisconnected = false;
+    private String hrTargetAddress = null;
+    private String hrTargetName = null;
+    private int hrReconnectAttempts = 0;
+    private Runnable pendingBleAction = null;
+    private Runnable scanTimeoutRunnable = null;
+    private Runnable reconnectRunnable = null;
+    private final ConcurrentHashMap<String, Boolean> seenScanDevices = new ConcurrentHashMap<>();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -90,6 +140,9 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
 
     @Override
     public void onDestroy() {
+        doStopHrScan();
+        doDisconnectHr(true);
+        mainHandler.removeCallbacksAndMessages(null);
         executor.shutdownNow();
         if (tts != null) {
             tts.stop();
@@ -98,6 +151,522 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
         }
         super.onDestroy();
     }
+
+    /* ---------------- BLE Heart Rate (0x180D / 0x2A37) ---------------- */
+
+    private void emitHrEvent(JSONObject obj) {
+        if (obj == null) return;
+        final String payload = obj.toString();
+        runOnUiThread(() -> {
+            try {
+                WebView webView = getBridge() != null ? getBridge().getWebView() : null;
+                if (webView == null) return;
+                webView.evaluateJavascript("window.__sfHrEvent && window.__sfHrEvent(" + payload + ");", null);
+            } catch (Exception ignored) {}
+        });
+    }
+
+    private void emitHrError(String code, String message) {
+        try {
+            JSONObject obj = new JSONObject();
+            obj.put("type", "error");
+            obj.put("code", code != null ? code : "error");
+            obj.put("message", message != null ? message : "Bluetooth error.");
+            emitHrEvent(obj);
+        } catch (Exception ignored) {}
+    }
+
+    private boolean hasBlePermissions() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            return ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED
+                    && ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED;
+        }
+        return ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private BluetoothAdapter getBleAdapter() {
+        BluetoothManager bm = (BluetoothManager) getSystemService(Context.BLUETOOTH_SERVICE);
+        return bm != null ? bm.getAdapter() : null;
+    }
+
+    @SuppressLint("MissingPermission")
+    private void ensureBleReady(Runnable action) {
+        if (!getPackageManager().hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE)) {
+            emitHrError("unsupported", "Bluetooth Low Energy is not available on this device.");
+            return;
+        }
+        BluetoothAdapter adapter = getBleAdapter();
+        if (adapter == null) {
+            emitHrError("unsupported", "Bluetooth adapter is not available.");
+            return;
+        }
+        if (!hasBlePermissions()) {
+            pendingBleAction = action;
+            final String[] perms = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                    ? new String[]{Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT}
+                    : new String[]{Manifest.permission.ACCESS_FINE_LOCATION};
+            runOnUiThread(() -> ActivityCompat.requestPermissions(this, perms, REQ_BLE_PERMS));
+            return;
+        }
+        if (!adapter.isEnabled()) {
+            emitHrError("bluetooth_off", "Bluetooth is turned off. Enable Bluetooth and try again.");
+            runOnUiThread(() -> {
+                try {
+                    startActivity(new Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE));
+                } catch (Exception ignored) {}
+            });
+            return;
+        }
+        mainHandler.post(action);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != REQ_BLE_PERMS) return;
+        Runnable action = pendingBleAction;
+        pendingBleAction = null;
+        boolean granted = grantResults.length > 0;
+        for (int res : grantResults) {
+            if (res != PackageManager.PERMISSION_GRANTED) {
+                granted = false;
+                break;
+            }
+        }
+        if (!granted) {
+            emitHrError("permission_denied", "Allow Nearby Devices (Bluetooth) permission for SpineFit to read your Garmin heart rate.");
+            return;
+        }
+        if (action != null) {
+            BluetoothAdapter adapter = getBleAdapter();
+            if (adapter == null || !adapter.isEnabled()) {
+                emitHrError("bluetooth_off", "Bluetooth is turned off. Enable Bluetooth and try again.");
+                try {
+                    startActivity(new Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE));
+                } catch (Exception ignored) {}
+                return;
+            }
+            mainHandler.post(action);
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private String safeDeviceName(BluetoothDevice device, ScanRecord record) {
+        String name = record != null ? record.getDeviceName() : null;
+        if (name == null || name.trim().isEmpty()) {
+            try {
+                name = device != null ? device.getName() : null;
+            } catch (Exception ignored) {}
+        }
+        return name != null ? name.trim() : "";
+    }
+
+    private void maybeEmitFoundDevice(String address, String name, int rssi, boolean hasHrService, boolean bonded) {
+        if (address == null || address.isEmpty()) return;
+        if (!hasHrService && (name == null || name.isEmpty())) return;
+        Boolean prev = seenScanDevices.get(address);
+        if (prev != null && (prev || !hasHrService)) return;
+        seenScanDevices.put(address, hasHrService || Boolean.TRUE.equals(prev));
+        try {
+            JSONObject obj = new JSONObject();
+            obj.put("type", "device_found");
+            obj.put("address", address);
+            obj.put("name", (name != null && !name.isEmpty()) ? name : "HR Sensor");
+            obj.put("rssi", rssi);
+            obj.put("hasHrService", hasHrService);
+            obj.put("bonded", bonded);
+            emitHrEvent(obj);
+        } catch (Exception ignored) {}
+    }
+
+    @SuppressLint("MissingPermission")
+    private void doStartHrScan() {
+        doStopHrScan();
+        seenScanDevices.clear();
+
+        BluetoothManager bm = (BluetoothManager) getSystemService(Context.BLUETOOTH_SERVICE);
+        BluetoothAdapter adapter = bm != null ? bm.getAdapter() : null;
+        if (adapter == null || !adapter.isEnabled()) {
+            emitHrError("bluetooth_off", "Bluetooth is turned off. Enable Bluetooth and try again.");
+            return;
+        }
+        hrScanner = adapter.getBluetoothLeScanner();
+        if (hrScanner == null) {
+            emitHrError("bluetooth_error", "Could not start Bluetooth LE scanner.");
+            return;
+        }
+
+        try {
+            JSONObject started = new JSONObject();
+            started.put("type", "scan_started");
+            emitHrEvent(started);
+        } catch (Exception ignored) {}
+
+        // Emit already-connected GATT devices & bonded LE/Dual devices so watches held by Garmin Connect still show up
+        try {
+            List<BluetoothDevice> connected = bm.getConnectedDevices(BluetoothProfile.GATT);
+            if (connected != null) {
+                for (BluetoothDevice d : connected) {
+                    maybeEmitFoundDevice(d.getAddress(), safeDeviceName(d, null), 0, false, true);
+                }
+            }
+        } catch (Exception ignored) {}
+
+        try {
+            Set<BluetoothDevice> bonded = adapter.getBondedDevices();
+            if (bonded != null) {
+                for (BluetoothDevice d : bonded) {
+                    int dtype = d.getType();
+                    if (dtype == BluetoothDevice.DEVICE_TYPE_CLASSIC) continue;
+                    maybeEmitFoundDevice(d.getAddress(), safeDeviceName(d, null), 0, false, true);
+                }
+            }
+        } catch (Exception ignored) {}
+
+        final ParcelUuid hrParcel = new ParcelUuid(UUID_HR_SERVICE);
+        hrScanCallback = new ScanCallback() {
+            @Override
+            public void onScanResult(int callbackType, ScanResult result) {
+                if (result == null || result.getDevice() == null) return;
+                BluetoothDevice dev = result.getDevice();
+                ScanRecord rec = result.getScanRecord();
+                boolean hasHr = false;
+                if (rec != null) {
+                    List<ParcelUuid> uuids = rec.getServiceUuids();
+                    if (uuids != null && uuids.contains(hrParcel)) {
+                        hasHr = true;
+                    }
+                }
+                String name = safeDeviceName(dev, rec);
+                maybeEmitFoundDevice(dev.getAddress(), name, result.getRssi(), hasHr, false);
+            }
+
+            @Override
+            public void onScanFailed(int errorCode) {
+                hrScanning = false;
+                emitHrError("scan_failed", "Bluetooth scan failed (code " + errorCode + "). Try again.");
+                try {
+                    JSONObject stopped = new JSONObject();
+                    stopped.put("type", "scan_stopped");
+                    emitHrEvent(stopped);
+                } catch (Exception ignored) {}
+            }
+        };
+
+        try {
+            ScanSettings settings = new ScanSettings.Builder()
+                    .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
+                    .build();
+            hrScanner.startScan(null, settings, hrScanCallback);
+            hrScanning = true;
+            scanTimeoutRunnable = this::doStopHrScan;
+            mainHandler.postDelayed(scanTimeoutRunnable, HR_SCAN_TIMEOUT_MS);
+        } catch (Exception e) {
+            hrScanning = false;
+            hrScanCallback = null;
+            emitHrError("scan_failed", "Could not start scan: " + e.getMessage());
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private void doStopHrScan() {
+        if (scanTimeoutRunnable != null) {
+            mainHandler.removeCallbacks(scanTimeoutRunnable);
+            scanTimeoutRunnable = null;
+        }
+        boolean wasScanning = hrScanning;
+        hrScanning = false;
+        ScanCallback cb = hrScanCallback;
+        hrScanCallback = null;
+        BluetoothLeScanner scanner = hrScanner;
+        if (cb != null && scanner != null && hasBlePermissions()) {
+            try {
+                scanner.stopScan(cb);
+            } catch (Exception ignored) {}
+        }
+        if (wasScanning) {
+            try {
+                JSONObject stopped = new JSONObject();
+                stopped.put("type", "scan_stopped");
+                emitHrEvent(stopped);
+            } catch (Exception ignored) {}
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private void closeHrGattLocked() {
+        if (hrGatt != null) {
+            try {
+                hrGatt.disconnect();
+            } catch (Exception ignored) {}
+            try {
+                hrGatt.close();
+            } catch (Exception ignored) {}
+            hrGatt = null;
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private void doDisconnectHr(boolean silent) {
+        hrUserDisconnected = true;
+        hrTargetAddress = null;
+        hrReconnectAttempts = 0;
+        if (reconnectRunnable != null) {
+            mainHandler.removeCallbacks(reconnectRunnable);
+            reconnectRunnable = null;
+        }
+        synchronized (hrLock) {
+            closeHrGattLocked();
+        }
+        if (!silent) {
+            try {
+                JSONObject obj = new JSONObject();
+                obj.put("type", "disconnected");
+                obj.put("message", "Heart rate sensor disconnected.");
+                emitHrEvent(obj);
+            } catch (Exception ignored) {}
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private void doConnectHrDevice(String address) {
+        if (address == null || !BluetoothAdapter.checkBluetoothAddress(address)) {
+            emitHrError("invalid_address", "Invalid Bluetooth device address.");
+            return;
+        }
+        doStopHrScan();
+        if (reconnectRunnable != null) {
+            mainHandler.removeCallbacks(reconnectRunnable);
+            reconnectRunnable = null;
+        }
+        BluetoothAdapter adapter = getBleAdapter();
+        if (adapter == null || !adapter.isEnabled()) {
+            emitHrError("bluetooth_off", "Bluetooth is turned off. Enable Bluetooth and try again.");
+            return;
+        }
+
+        final BluetoothDevice device;
+        try {
+            device = adapter.getRemoteDevice(address);
+        } catch (IllegalArgumentException e) {
+            emitHrError("invalid_address", "Could not find Bluetooth device.");
+            return;
+        }
+
+        String name = safeDeviceName(device, null);
+        if (name.isEmpty()) {
+            name = (hrTargetName != null && !hrTargetName.isEmpty() && address.equals(hrTargetAddress))
+                    ? hrTargetName : "HR Sensor";
+        }
+
+        hrUserDisconnected = false;
+        hrTargetAddress = address;
+        hrTargetName = name;
+        openHrGatt(device, address, name);
+    }
+
+    @SuppressLint("MissingPermission")
+    private void openHrGatt(BluetoothDevice device, String address, String name) {
+        try {
+            JSONObject obj = new JSONObject();
+            obj.put("type", hrReconnectAttempts > 0 ? "reconnecting" : "connecting");
+            obj.put("address", address);
+            obj.put("name", name);
+            if (hrReconnectAttempts > 0) obj.put("attempt", hrReconnectAttempts);
+            emitHrEvent(obj);
+        } catch (Exception ignored) {}
+
+        synchronized (hrLock) {
+            closeHrGattLocked();
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                hrGatt = device.connectGatt(this, false, hrGattCallback, BluetoothDevice.TRANSPORT_LE);
+            } else {
+                hrGatt = device.connectGatt(this, false, hrGattCallback);
+            }
+        }
+    }
+
+    private void parseAndEmitHr(byte[] data) {
+        if (data == null || data.length < 2) return;
+        int flags = data[0] & 0xFF;
+        boolean is16Bit = (flags & 0x01) != 0;
+        if (is16Bit && data.length < 3) return;
+        int bpm = is16Bit
+                ? ((data[1] & 0xFF) | ((data[2] & 0xFF) << 8))
+                : (data[1] & 0xFF);
+        int contactBits = (flags >> 1) & 0x03;
+        boolean contact = contactBits != 2; // 2 = sensor contact supported, no contact
+        try {
+            JSONObject obj = new JSONObject();
+            obj.put("type", "bpm");
+            obj.put("bpm", bpm);
+            obj.put("contact", contact);
+            obj.put("ts", System.currentTimeMillis());
+            emitHrEvent(obj);
+        } catch (Exception ignored) {}
+    }
+
+    private final BluetoothGattCallback hrGattCallback = new BluetoothGattCallback() {
+        @SuppressLint("MissingPermission")
+        @Override
+        public void onConnectionStateChange(BluetoothGatt gatt, int status, int newState) {
+            synchronized (hrLock) {
+                if (gatt != hrGatt) {
+                    try { gatt.close(); } catch (Exception ignored) {}
+                    return;
+                }
+            }
+            if (status == BluetoothGatt.GATT_SUCCESS && newState == BluetoothProfile.STATE_CONNECTED) {
+                hrReconnectAttempts = 0;
+                mainHandler.postDelayed(() -> {
+                    synchronized (hrLock) {
+                        if (gatt != hrGatt || hrUserDisconnected) return;
+                        try {
+                            gatt.discoverServices();
+                        } catch (Exception e) {
+                            emitHrError("gatt_error", "Service discovery failed: " + e.getMessage());
+                        }
+                    }
+                }, 200);
+            } else if (newState == BluetoothProfile.STATE_DISCONNECTED || status != BluetoothGatt.GATT_SUCCESS) {
+                synchronized (hrLock) {
+                    if (gatt == hrGatt) {
+                        try { gatt.close(); } catch (Exception ignored) {}
+                        hrGatt = null;
+                    }
+                }
+                final String targetAddr = hrTargetAddress;
+                final String targetName = hrTargetName != null ? hrTargetName : "HR Sensor";
+                if (!hrUserDisconnected && targetAddr != null && hrReconnectAttempts < HR_MAX_RECONNECT_ATTEMPTS) {
+                    hrReconnectAttempts++;
+                    final int attempt = hrReconnectAttempts;
+                    try {
+                        JSONObject obj = new JSONObject();
+                        obj.put("type", "reconnecting");
+                        obj.put("address", targetAddr);
+                        obj.put("name", targetName);
+                        obj.put("attempt", attempt);
+                        emitHrEvent(obj);
+                    } catch (Exception ignored) {}
+                    if (reconnectRunnable != null) mainHandler.removeCallbacks(reconnectRunnable);
+                    reconnectRunnable = () -> {
+                        if (hrUserDisconnected || targetAddr == null) return;
+                        if (!hasBlePermissions()) return;
+                        BluetoothAdapter adapter = getBleAdapter();
+                        if (adapter == null || !adapter.isEnabled()) {
+                            emitHrError("bluetooth_off", "Bluetooth is turned off.");
+                            return;
+                        }
+                        try {
+                            BluetoothDevice dev = adapter.getRemoteDevice(targetAddr);
+                            openHrGatt(dev, targetAddr, targetName);
+                        } catch (Exception ignored) {}
+                    };
+                    mainHandler.postDelayed(reconnectRunnable, HR_RECONNECT_DELAY_MS);
+                } else {
+                    hrTargetAddress = null;
+                    try {
+                        JSONObject obj = new JSONObject();
+                        obj.put("type", "disconnected");
+                        obj.put("message", status == 133
+                                ? "Connection interrupted (GATT 133). Check Garmin Broadcast Heart Rate is active and retry."
+                                : "Heart rate sensor disconnected.");
+                        emitHrEvent(obj);
+                    } catch (Exception ignored) {}
+                }
+            }
+        }
+
+        @SuppressLint("MissingPermission")
+        @Override
+        public void onServicesDiscovered(BluetoothGatt gatt, int status) {
+            synchronized (hrLock) {
+                if (gatt != hrGatt) return;
+            }
+            String name = hrTargetName != null ? hrTargetName : "HR Sensor";
+            String addr = hrTargetAddress != null ? hrTargetAddress : "";
+            if (status != BluetoothGatt.GATT_SUCCESS) {
+                hrUserDisconnected = true;
+                hrTargetAddress = null;
+                synchronized (hrLock) { closeHrGattLocked(); }
+                emitHrError("no_hr_service", "Could not read services from " + name + " (status " + status + ").");
+                return;
+            }
+            BluetoothGattService hrService = gatt.getService(UUID_HR_SERVICE);
+            BluetoothGattCharacteristic hrChar = hrService != null ? hrService.getCharacteristic(UUID_HR_MEASUREMENT) : null;
+            if (hrService == null || hrChar == null) {
+                hrUserDisconnected = true;
+                hrTargetAddress = null;
+                synchronized (hrLock) { closeHrGattLocked(); }
+                emitHrError("no_hr_service", "Connected to " + name + ", but Heart Rate Broadcast is not active. On your Garmin watch, start Broadcast Heart Rate and retry.");
+                return;
+            }
+            gatt.setCharacteristicNotification(hrChar, true);
+            BluetoothGattDescriptor cccd = hrChar.getDescriptor(UUID_CCCD);
+            if (cccd == null) {
+                try {
+                    JSONObject obj = new JSONObject();
+                    obj.put("type", "connected");
+                    obj.put("address", addr);
+                    obj.put("name", name);
+                    emitHrEvent(obj);
+                } catch (Exception ignored) {}
+                return;
+            }
+            boolean ok;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                int res = gatt.writeDescriptor(cccd, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE);
+                ok = (res == android.bluetooth.BluetoothStatusCodes.SUCCESS);
+            } else {
+                cccd.setValue(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE);
+                ok = gatt.writeDescriptor(cccd);
+            }
+            if (!ok) {
+                emitHrError("gatt_error", "Failed to subscribe to heart rate notifications.");
+            }
+        }
+
+        @Override
+        public void onDescriptorWrite(BluetoothGatt gatt, BluetoothGattDescriptor descriptor, int status) {
+            synchronized (hrLock) {
+                if (gatt != hrGatt) return;
+            }
+            if (descriptor == null || !UUID_CCCD.equals(descriptor.getUuid())) return;
+            if (status == BluetoothGatt.GATT_SUCCESS) {
+                try {
+                    JSONObject obj = new JSONObject();
+                    obj.put("type", "connected");
+                    obj.put("address", hrTargetAddress != null ? hrTargetAddress : "");
+                    obj.put("name", hrTargetName != null ? hrTargetName : "HR Sensor");
+                    emitHrEvent(obj);
+                } catch (Exception ignored) {}
+            } else {
+                emitHrError("gatt_error", "Failed to subscribe to heart rate notifications (status " + status + ").");
+            }
+        }
+
+        @Override
+        public void onCharacteristicChanged(@NonNull BluetoothGatt gatt, @NonNull BluetoothGattCharacteristic characteristic, @NonNull byte[] value) {
+            synchronized (hrLock) {
+                if (gatt != hrGatt) return;
+            }
+            if (UUID_HR_MEASUREMENT.equals(characteristic.getUuid())) {
+                parseAndEmitHr(value);
+            }
+        }
+
+        @SuppressWarnings("deprecation")
+        @Override
+        public void onCharacteristicChanged(BluetoothGatt gatt, BluetoothGattCharacteristic characteristic) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) return;
+            synchronized (hrLock) {
+                if (gatt != hrGatt) return;
+            }
+            if (characteristic != null && UUID_HR_MEASUREMENT.equals(characteristic.getUuid())) {
+                parseAndEmitHr(characteristic.getValue());
+            }
+        }
+    };
 
     private Vibrator getDeviceVibrator() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -308,6 +877,31 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
                     getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                 }
             });
+        }
+
+        @JavascriptInterface
+        public boolean hasBleSupport() {
+            return getPackageManager().hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE);
+        }
+
+        @JavascriptInterface
+        public void startHrScan() {
+            ensureBleReady(() -> doStartHrScan());
+        }
+
+        @JavascriptInterface
+        public void stopHrScan() {
+            mainHandler.post(() -> doStopHrScan());
+        }
+
+        @JavascriptInterface
+        public void connectHrDevice(String address) {
+            ensureBleReady(() -> doConnectHrDevice(address));
+        }
+
+        @JavascriptInterface
+        public void disconnectHr() {
+            mainHandler.post(() -> doDisconnectHr(false));
         }
     }
 }
