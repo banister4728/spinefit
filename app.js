@@ -7,7 +7,7 @@
   const MK_MAP = Object.create(null);
   MK_DB.forEach(e => { MK_MAP[String(e.id)] = e; });
   const FEDB = window.FEDB_DATA || { cdnBase: '', sf: {}, mk: {} };
-  const APP_VERSION = 'v1.16.0';
+  const APP_VERSION = 'v1.16.1';
   const STORE_KEY = 'spinefit_state_v1';
   const RING_CIRCUM = 2 * Math.PI * 96; // 603.19
   function getNative() {
@@ -652,6 +652,8 @@
             ? `Rest. Set ${s + 1} next${nextEx.sides === 'both' ? ', left side' : ''}.`
             : `Rest. Next: ${nextEx.voiceStart || nextEx.name}`;
           steps.push({ exIdx, setIdx: s, side: nextName, kind: 'rest', duration: ex.rest, label: 'Rest / Reset', ex, introText: restIntro });
+        } else if (!isLast && s < ex.sets && ex.sides === 'both') {
+          steps.push({ exIdx, setIdx: s, side: `Switch to Left side (Set ${s + 1})`, kind: 'prep', duration: 5, label: 'Switch to Left side', ex, introText: 'Switch to left side.' });
         }
       }
     });
