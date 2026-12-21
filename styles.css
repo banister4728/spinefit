@@ -770,6 +770,40 @@ html, body {
   margin-top: 2px;
 }
 
+/* Android In-App Update Banner & Progress */
+.update-banner {
+  margin: 10px 14px 0;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1px solid rgba(45, 212, 191, 0.45);
+  background: linear-gradient(135deg, rgba(45, 212, 191, 0.16), rgba(56, 189, 248, 0.12));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.ub-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.ub-text strong { font-size: 13px; color: var(--text); }
+.ub-text span { font-size: 11.5px; color: var(--text-soft); }
+.ub-btns { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.upd-progress-bar {
+  height: 7px;
+  background: rgba(148, 163, 184, 0.18);
+  border-radius: 99px;
+  overflow: hidden;
+  margin: 8px 0 4px;
+}
+.upd-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--accent), var(--sky));
+  transition: width 0.2s linear;
+}
+
 .sets-table {
   display: flex;
   flex-direction: column;

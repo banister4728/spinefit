@@ -6,7 +6,7 @@
   const MK_DB = (window.MOVEKIT_DB && Array.isArray(window.MOVEKIT_DB.exercises)) ? window.MOVEKIT_DB.exercises : [];
   const MK_MAP = Object.create(null);
   MK_DB.forEach(e => { MK_MAP[String(e.id)] = e; });
-  const APP_VERSION = 'v1.13';
+  const APP_VERSION = 'v1.14.0';
   const STORE_KEY = 'spinefit_state_v1';
   const RING_CIRCUM = 2 * Math.PI * 96; // 603.19
   function getNative() {
@@ -2110,9 +2110,9 @@
       </div>
 
       <div class="card" style="text-align:center;">
-        <div class="small muted" style="margin-bottom:8px;">SpineFit ${APP_VERSION} · Android / Offline PWA</div>
+        <div class="small muted" style="margin-bottom:8px;">SpineFit ${esc(getInstalledVersionLabel())} · ${getNative() ? 'Android App' : 'Offline PWA'}</div>
         <div class="small muted" style="margin-bottom:10px;">Exercise data by <a href="https://movekit.com" target="_blank" rel="noopener noreferrer" style="color:var(--sky);">MoveKit</a> (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener nofollow" style="color:var(--sky);">CC BY 4.0</a>)</div>
-        ${getNative() ? `<div class="small muted">Installed Android App build</div>` : `
+        ${getNative() ? renderAndroidUpdatePanel() : `
           <button class="btn secondary sm" id="updateAppBtn">↻ Check for Update &amp; Refresh</button>
           <div class="small muted" style="margin-top:7px;">Refreshes app files only — keeps all weights &amp; logs safe.</div>
         `}
@@ -2161,6 +2161,18 @@
       syncTopbarIcons();
       renderGuide();
       toast('Data cleared');
+    });
+
+    const apkCheckBtn = el.querySelector('#apkCheckBtn');
+    if (apkCheckBtn) apkCheckBtn.addEventListener('click', () => checkForApkUpdate(true));
+    const apkInstallBtn = el.querySelector('#apkInstallBtn');
+    if (apkInstallBtn) apkInstallBtn.addEventListener('click', () => {
+      if (updState.status === 'needs_permission') {
+        const n = getNative();
+        if (n && typeof n.installPendingApk === 'function') n.installPendingApk();
+      } else if (updState.apkUrl) {
+        startApkDownload(updState.apkUrl);
+      }
     });
 
     const updBtn = el.querySelector('#updateAppBtn');
@@ -2230,11 +2242,193 @@
     if (state.activeTab === 'today') renderToday();
   });
 
+  /* ---------------- Android Self-Updater (GitHub Releases) ---------------- */
+  const REPO_LATEST_API = 'https://api.github.com/repos/banister4728/spinefit/releases/latest';
+  const updState = {
+    status: 'idle', // idle | checking | up_to_date | available | downloading | downloaded | needs_permission | installing | error
+    latestVersion: '',
+    apkUrl: '',
+    apkName: '',
+    releaseNotes: '',
+    percent: 0,
+    message: '',
+    dismissedBanner: false
+  };
+
+  function getInstalledVersion() {
+    const n = getNative();
+    if (n && typeof n.getAppVersion === 'function') {
+      try {
+        const v = String(n.getAppVersion() || '').trim();
+        if (v && v !== '0.0.0') return v.replace(/^v/i, '');
+      } catch {}
+    }
+    return APP_VERSION.replace(/^v/i, '');
+  }
+
+  function getInstalledVersionLabel() {
+    return `v${getInstalledVersion()}`;
+  }
+
+  function compareSemver(a, b) {
+    const pa = String(a || '').replace(/^v/i, '').split('.').map(x => parseInt(x, 10) || 0);
+    const pb = String(b || '').replace(/^v/i, '').split('.').map(x => parseInt(x, 10) || 0);
+    const len = Math.max(pa.length, pb.length, 3);
+    for (let i = 0; i < len; i++) {
+      const da = pa[i] || 0;
+      const db = pb[i] || 0;
+      if (da !== db) return da - db;
+    }
+    return 0;
+  }
+
+  function renderAndroidUpdatePanel() {
+    const s = updState;
+    if (s.status === 'downloading') {
+      return `
+        <div class="upd-progress-bar"><div class="upd-progress-fill" style="width:${s.percent}%;"></div></div>
+        <div class="small muted">${esc(s.message || `Downloading... ${s.percent}%`)}</div>
+      `;
+    }
+    if (s.status === 'needs_permission') {
+      return `
+        <div class="avoid-line" style="text-align:left;margin-bottom:8px;">${esc(s.message)}</div>
+        <button class="btn primary sm" id="apkInstallBtn">Install Downloaded Update</button>
+      `;
+    }
+    if (s.status === 'available' || s.status === 'downloaded' || s.status === 'installing') {
+      return `
+        <div class="prog-hint" style="text-align:left;margin-bottom:8px;">
+          ✨ New version <strong>v${esc(s.latestVersion)}</strong> ready!
+          ${s.status === 'installing' ? '<br>Confirm update in Android installer.' : ''}
+        </div>
+        <div class="btn-row" style="justify-content:center;">
+          <button class="btn primary sm" id="apkInstallBtn">⬇ Download &amp; Install v${esc(s.latestVersion)}</button>
+          <button class="btn ghost sm" id="apkCheckBtn">Recheck</button>
+        </div>
+        <div class="small muted" style="margin-top:7px;">Installs in-place — keeps all weights, notes &amp; history.</div>
+      `;
+    }
+    return `
+      <button class="btn secondary sm" id="apkCheckBtn" ${s.status === 'checking' ? 'disabled' : ''}>
+        ${s.status === 'checking' ? 'Checking...' : '↻ Check for App Update'}
+      </button>
+      ${s.message ? `<div class="small muted" style="margin-top:7px;">${esc(s.message)}</div>` : `<div class="small muted" style="margin-top:7px;">Updates directly inside Android — keeps all data safe.</div>`}
+    `;
+  }
+
+  function syncUpdateBanner() {
+    const banner = document.getElementById('updateBanner');
+    if (!banner) return;
+    const show = getNative() && !updState.dismissedBanner &&
+      ['available', 'downloading', 'needs_permission', 'installing'].includes(updState.status);
+    banner.classList.toggle('hidden', !show);
+    if (!show) return;
+    const titleEl = document.getElementById('ubTitle');
+    const subEl = document.getElementById('ubSub');
+    const actBtn = document.getElementById('ubAction');
+    if (updState.status === 'downloading') {
+      titleEl.textContent = `Downloading v${updState.latestVersion}...`;
+      subEl.textContent = `${updState.percent}% complete`;
+      actBtn.disabled = true;
+      actBtn.textContent = `${updState.percent}%`;
+    } else if (updState.status === 'needs_permission') {
+      titleEl.textContent = `Permission needed`;
+      subEl.textContent = `Allow "Install unknown apps" for SpineFit`;
+      actBtn.disabled = false;
+      actBtn.textContent = 'Install';
+    } else if (updState.status === 'installing') {
+      titleEl.textContent = `Installing v${updState.latestVersion}`;
+      subEl.textContent = `Confirm in Android installer`;
+      actBtn.disabled = false;
+      actBtn.textContent = 'Retry';
+    } else {
+      titleEl.textContent = `Update ready: v${updState.latestVersion}`;
+      subEl.textContent = `Tap to update in-place (data preserved)`;
+      actBtn.disabled = false;
+      actBtn.textContent = 'Update';
+    }
+  }
+
+  function startApkDownload(url) {
+    const n = getNative();
+    if (!n || typeof n.downloadAndInstallApk !== 'function') {
+      toast('Updater available in Android APK only');
+      return;
+    }
+    updState.status = 'downloading';
+    updState.percent = 0;
+    updState.message = 'Starting download...';
+    syncUpdateBanner();
+    if (state.activeTab === 'guide' && state.guideMode !== 'library') renderGuide();
+    n.downloadAndInstallApk(url);
+  }
+
+  window.__sfUpdateProgress = (status, percent, message) => {
+    updState.status = status;
+    if (typeof percent === 'number') updState.percent = percent;
+    if (message) updState.message = message;
+    syncUpdateBanner();
+    if (status === 'error') toast(message || 'Update failed');
+    if (state.activeTab === 'guide' && state.guideMode !== 'library') renderGuide();
+  };
+
+  async function checkForApkUpdate(manual = false) {
+    if (!getNative()) return;
+    updState.status = 'checking';
+    updState.message = 'Checking GitHub Releases...';
+    if (manual && state.activeTab === 'guide' && state.guideMode !== 'library') renderGuide();
+    try {
+      const res = await fetch(REPO_LATEST_API, { cache: 'no-store' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const rel = await res.json();
+      const latestTag = String(rel.tag_name || '').trim();
+      const latestVer = latestTag.replace(/^v/i, '');
+      const apk = (rel.assets || []).find(a => a && typeof a.name === 'string' && a.name.toLowerCase().endsWith('.apk'));
+      const currentVer = getInstalledVersion();
+      if (apk && compareSemver(latestVer, currentVer) > 0) {
+        updState.status = 'available';
+        updState.latestVersion = latestVer;
+        updState.apkUrl = apk.browser_download_url;
+        updState.apkName = apk.name;
+        updState.releaseNotes = rel.body || '';
+        updState.message = `Update available: v${latestVer}`;
+        updState.dismissedBanner = false;
+        if (manual) toast(`Update v${latestVer} available!`);
+      } else {
+        updState.status = 'up_to_date';
+        updState.message = `You're on the latest version (v${currentVer}).`;
+        if (manual) toast(`Already up to date (v${currentVer})`);
+      }
+    } catch (e) {
+      updState.status = 'error';
+      updState.message = manual ? 'Could not check updates (offline or rate-limited).' : '';
+      if (manual) toast('Update check failed — check internet');
+    }
+    syncUpdateBanner();
+    if (state.activeTab === 'guide' && state.guideMode !== 'library') renderGuide();
+  }
+
+  document.getElementById('ubAction').addEventListener('click', () => {
+    if (updState.status === 'needs_permission') {
+      const n = getNative();
+      if (n && typeof n.installPendingApk === 'function') n.installPendingApk();
+    } else if (updState.apkUrl) {
+      startApkDownload(updState.apkUrl);
+    }
+  });
+  document.getElementById('ubDismiss').addEventListener('click', () => {
+    updState.dismissedBanner = true;
+    syncUpdateBanner();
+  });
+
   /* ---------------- Service Worker & Init ---------------- */
   if (!getNative() && 'serviceWorker' in navigator) {
     window.addEventListener('load', () => {
       navigator.serviceWorker.register('./sw.js').catch(() => {});
     });
+  } else if (getNative()) {
+    setTimeout(() => checkForApkUpdate(false), 2500);
   }
 
   syncTopbarIcons();

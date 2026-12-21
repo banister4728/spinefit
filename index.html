@@ -38,6 +38,18 @@
       </div>
     </header>
 
+    <!-- In-App Android Update Banner (shown automatically when newer APK release exists) -->
+    <div class="update-banner hidden" id="updateBanner">
+      <div class="ub-text">
+        <strong id="ubTitle">Update available</strong>
+        <span id="ubSub">Tap to download &amp; install</span>
+      </div>
+      <div class="ub-btns">
+        <button class="btn primary sm" id="ubAction">Update</button>
+        <button class="icon-btn" style="width:32px;height:32px;font-size:13px;" id="ubDismiss" aria-label="Dismiss update banner">✕</button>
+      </div>
+    </div>
+
     <!-- Main Content -->
     <main class="main-content" id="mainContent">
       <!-- TODAY TAB -->
