@@ -981,14 +981,14 @@ window.SPINEFIT_DATA = {
   ],
 
   cardioProgression: {
-    structure: 'Run 2–3×/week. In Weeks 10–16, keep 1–2 midweek runs at Week 9 (30 min easy) and use the current week for your 1 weekly Long Run. Always take Week 13 cutback.',
+    structure: "Run 2–3× a week. Weeks 1–8: follow that week's timer on all runs. Weeks 9–16: do 1 long run (that week's timer) + 1–2 easy 30-min runs (Week 9). Week 13 is a lighter breather week.",
     fastTrack: [
-      '100% Green + 24h Rule: Zero right shin/ankle tingling during the run AND next-morning neck/back stiffness ≤ 2/10.',
-      'Garmin HR stays in Zone 2 cleanly: Little/no high-HR alerts and < 8 bpm cardiac drift from first half to second half.',
-      'Easy Talk Test (RPE ≤ 4/10): You finish feeling you could comfortably do another 10–15 minutes.',
-      'Minimum 2 clean runs at current step: Never skip a step — you can shorten Wks 1–8 from 2 weeks/step to 1 week/step, and keep Wks 10–16 capped at +5–7 min/week.'
+      'Back & right leg felt totally fine during the run and the next morning.',
+      'Heart rate stayed in Zone 2 easily.',
+      'You finished feeling "I could easily keep going".',
+      'All 3 YES → move to the next step after 1 week instead of 2. From Week 9 onward, go 1 week at a time.'
     ],
-    holdOrBack: 'Repeat the current week if you get a Yellow check-in (3–4/10 stiffness), late HR drift >10 bpm above Zone 2, or missed >7 days. Switch to Yellow-Flag Swap immediately for any Red shin/ankle tingling.'
+    holdOrBack: 'Extra stiffness or HR kept spiking → repeat the same week. Any right shin/ankle tingling → drop to a walk right away.'
   },
 
   jogTips: [

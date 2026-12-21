@@ -7,7 +7,7 @@
   const MK_MAP = Object.create(null);
   MK_DB.forEach(e => { MK_MAP[String(e.id)] = e; });
   const FEDB = window.FEDB_DATA || { cdnBase: '', sf: {}, mk: {} };
-  const APP_VERSION = 'v1.19.0';
+  const APP_VERSION = 'v1.19.1';
   const STORE_KEY = 'spinefit_state_v1';
   const RING_CIRCUM = 2 * Math.PI * 96; // 603.19
   function getNative() {
@@ -2504,11 +2504,11 @@
             </summary>
             <div style="margin-top:10px;">
               <p class="muted" style="margin-bottom:10px;">${esc(prog.structure)}</p>
-              <div class="hero-eyebrow" style="color:var(--green);margin-bottom:4px;">When You Can Progress Faster (Green Light)</div>
+              <div class="hero-eyebrow" style="color:var(--green);margin-bottom:4px;">When You Can Move Up Faster (after 2 runs)</div>
               <ul class="cue-list" style="margin-bottom:10px;">
                 ${prog.fastTrack.map(r => `<li>${esc(r)}</li>`).join('')}
               </ul>
-              <div class="avoid-line"><strong>Hold / Step Back:</strong> ${esc(prog.holdOrBack)}</div>
+              <div class="avoid-line"><strong>Pause or Back Off:</strong> ${esc(prog.holdOrBack)}</div>
             </div>
           </details>
         </div>
