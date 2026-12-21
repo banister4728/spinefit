@@ -228,23 +228,24 @@ window.SPINEFIT_DATA = {
         {
           id: 'mob_hamstring',
           movekitId: '649',
-          name: 'Lying Strap Hamstring Stretch',
-          region: 'Hamstrings (Safe) · On Back',
+          name: 'Supine Active Hamstring Stretch',
+          region: 'Hamstrings (No Strap) · On Back',
           sets: 2,
           duration: 30,
           rest: 0,
           sides: 'both',
-          repNote: '30s hold each side',
+          repNote: '30s gentle hold each side',
           cues: [
-            'Stay flat on your back (protects L4–5 compared with standing toe-touches).',
-            'Loop a towel or strap around one foot and lift slowly.',
-            'Stop at a mild 2–3/10 stretch in the back of the thigh.'
+            'Stay flat on your back (head on floor or thin pillow) to protect L4–5.',
+            'Interlace hands behind the back of your thigh (not behind knee or calf), thigh near 90°.',
+            'Slowly straighten your lower leg toward the ceiling until you feel a mild 2–3/10 hamstring stretch.',
+            'Keep tailbone resting down and shoulders relaxed.'
           ],
-          avoid: 'Stop IMMEDIATELY before any tingling down your shin or ankle.',
-          voiceStart: 'Stay on your back for strap hamstring stretch. Mild tension only, stop before any tingling.',
+          avoid: 'Stop IMMEDIATELY before any tingling down your shin or ankle, and don’t lift your head/neck off the mat.',
+          voiceStart: 'Stay on your back for supine active hamstring stretch. Hands behind thigh, mild stretch only.',
           pacing: {
             type: 'hold',
-            midText: 'Halfway. Keep the stretch gentle.'
+            midText: 'Halfway. Keep tailbone down and neck relaxed.'
           }
         }
       ]
