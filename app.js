@@ -7,7 +7,7 @@
   const MK_MAP = Object.create(null);
   MK_DB.forEach(e => { MK_MAP[String(e.id)] = e; });
   const FEDB = window.FEDB_DATA || { cdnBase: '', sf: {}, mk: {} };
-  const APP_VERSION = 'v1.16.1';
+  const APP_VERSION = 'v1.17.0';
   const STORE_KEY = 'spinefit_state_v1';
   const RING_CIRCUM = 2 * Math.PI * 96; // 603.19
   function getNative() {
@@ -913,7 +913,7 @@
           </div>
         </div>
 
-        <div class="ring-wrap">
+        <div class="ring-wrap scrubbable" id="mobRingWrap" title="Tap or drag on the ring to jump to a time">
           <svg viewBox="0 0 220 220" class="timer-ring">
             <circle cx="110" cy="110" r="96" class="ring-bg"/>
             <circle cx="110" cy="110" r="96" class="ring-fg" id="mobRingFg"/>
@@ -957,6 +957,71 @@
     });
 
     el.querySelector('#mobPlay').addEventListener('click', toggleMobRun);
+
+    // Tap or drag on the Mobility ring track to jump to that remaining time
+    const ringWrap = el.querySelector('#mobRingWrap');
+    if (ringWrap) {
+      let dragging = false;
+      const seekFromEvent = (e, finalize) => {
+        const step = mob.steps[mob.idx];
+        if (!step || step.duration <= 1) return;
+        const rect = ringWrap.getBoundingClientRect();
+        const cx = rect.left + rect.width / 2;
+        const cy = rect.top + rect.height / 2;
+        const dx = e.clientX - cx;
+        const dy = e.clientY - cy;
+        // Clockwise angle from 12 o'clock: 3 o'clock = 25% remaining, 6 = 50%, 9 = 75%
+        let angle = Math.atan2(dy, dx) + Math.PI / 2;
+        if (angle < 0) angle += Math.PI * 2;
+        const ratio = angle / (Math.PI * 2);
+        const newRem = Math.max(1, Math.min(step.duration, Math.round(ratio * step.duration)));
+        mob.remaining = newRem;
+        if (mob.running) {
+          mob.endAt = Date.now() + newRem * 1000;
+        }
+        if (finalize) {
+          cancelSpeech();
+          mob.speechGen++;
+          mob.speechBusy = false;
+          mob.lastPaceKey = '';
+          mob.lastSecSpoken = -1;
+          mob.fullCountdownActive = isMobFullCountdownEligible(step) && newRem > 5;
+          vibrate([18]);
+        }
+        updateMobDOM();
+      };
+
+      const isOnRingTrack = (e) => {
+        const rect = ringWrap.getBoundingClientRect();
+        const half = rect.width / 2;
+        const dist = Math.hypot(e.clientX - (rect.left + half), e.clientY - (rect.top + half));
+        return dist >= half * 0.58 && dist <= half * 1.06;
+      };
+
+      ringWrap.addEventListener('pointerdown', (e) => {
+        if (!isOnRingTrack(e)) return;
+        dragging = true;
+        try { ringWrap.setPointerCapture(e.pointerId); } catch {}
+        const fg = document.getElementById('mobRingFg');
+        if (fg) fg.classList.add('dragging');
+        e.preventDefault();
+        seekFromEvent(e, false);
+      });
+      ringWrap.addEventListener('pointermove', (e) => {
+        if (!dragging) return;
+        e.preventDefault();
+        seekFromEvent(e, false);
+      });
+      const endDrag = (e) => {
+        if (!dragging) return;
+        dragging = false;
+        const fg = document.getElementById('mobRingFg');
+        if (fg) fg.classList.remove('dragging');
+        seekFromEvent(e, true);
+      };
+      ringWrap.addEventListener('pointerup', endDrag);
+      ringWrap.addEventListener('pointercancel', endDrag);
+    }
     el.querySelector('#mobPrev').addEventListener('click', () => {
       if (mob.idx > 0) {
         mob.idx--;

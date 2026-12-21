@@ -398,6 +398,20 @@ html, body {
   stroke-dashoffset: 0;
   transition: stroke-dashoffset 0.25s linear, stroke 0.2s ease;
 }
+.ring-fg.dragging {
+  transition: stroke 0.15s ease;
+}
+.ring-wrap.scrubbable {
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.ring-wrap.scrubbable .ring-center {
+  pointer-events: none;
+}
+.ring-wrap.scrubbable .timer-ring {
+  touch-action: none;
+}
 .ring-fg.phase-jog { stroke: var(--sky); }
 .ring-fg.phase-walk { stroke: var(--green); }
 .ring-fg.phase-warmup, .ring-fg.phase-cooldown { stroke: var(--yellow); }
