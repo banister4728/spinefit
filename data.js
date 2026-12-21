@@ -27,6 +27,7 @@ window.SPINEFIT_DATA = {
       exercises: [
         {
           id: 'mob_chin_tuck',
+          movekitId: '520',
           name: 'Gentle Chin Tucks',
           region: 'Neck (C3–C7) · Standing / Seated',
           sets: 2,
@@ -53,6 +54,7 @@ window.SPINEFIT_DATA = {
         },
         {
           id: 'mob_scap_squeeze',
+          movekitId: '523',
           name: 'Shoulder Blade Squeezes',
           region: 'Upper Back · Standing / Seated',
           sets: 2,
@@ -106,6 +108,7 @@ window.SPINEFIT_DATA = {
         },
         {
           id: 'mob_upper_trap',
+          movekitId: '521',
           name: 'Gentle Upper Trap Tilt',
           region: 'Neck (Optional) · Standing / Seated',
           sets: 1,
@@ -127,6 +130,7 @@ window.SPINEFIT_DATA = {
         },
         {
           id: 'mob_cat_camel',
+          movekitId: '580',
           name: 'Cat-Camel (Mid-Range)',
           region: 'Whole Spine · All-Fours',
           sets: 1,
@@ -153,6 +157,7 @@ window.SPINEFIT_DATA = {
         },
         {
           id: 'mob_hip_flexor',
+          movekitId: '482',
           name: 'Half-Kneeling Hip Flexor Stretch',
           region: 'Hips (L4–5 Relief) · Kneeling',
           sets: 2,
@@ -174,6 +179,7 @@ window.SPINEFIT_DATA = {
         },
         {
           id: 'mob_open_book',
+          movekitId: '505',
           name: 'Side-Lying Open Books',
           region: 'Thoracic Spine · Side-Lying',
           sets: 1,
@@ -221,6 +227,7 @@ window.SPINEFIT_DATA = {
         },
         {
           id: 'mob_hamstring',
+          movekitId: '649',
           name: 'Lying Strap Hamstring Stretch',
           region: 'Hamstrings (Safe) · On Back',
           sets: 2,
@@ -249,6 +256,7 @@ window.SPINEFIT_DATA = {
       exercises: [
         {
           id: 'desk_chin',
+          movekitId: '520',
           name: 'Standing Chin Tucks',
           region: 'Neck',
           sets: 1,
@@ -347,6 +355,7 @@ window.SPINEFIT_DATA = {
         },
         {
           id: 'wu_cat_camel',
+          movekitId: '580',
           name: 'Gentle Cat-Camel',
           region: 'Spine · All-Fours',
           sets: 1,
@@ -372,6 +381,7 @@ window.SPINEFIT_DATA = {
         },
         {
           id: 'wu_open_book',
+          movekitId: '505',
           name: 'Open Books (Thoracic)',
           region: 'Upper Back · Side-Lying',
           sets: 1,
@@ -397,6 +407,7 @@ window.SPINEFIT_DATA = {
         },
         {
           id: 'wu_bridge',
+          movekitId: '280',
           name: 'Bodyweight Glute Bridges',
           region: 'Glutes · On Back',
           sets: 1,
@@ -454,6 +465,7 @@ window.SPINEFIT_DATA = {
       exercises: [
         {
           id: 'a_leg_press',
+          movekitId: '312',
           name: 'Leg Press',
           detail: 'Feet mid–high on pad',
           sets: 3,
@@ -473,6 +485,7 @@ window.SPINEFIT_DATA = {
         },
         {
           id: 'a_cs_row',
+          movekitId: '245',
           name: 'Chest-Supported Row',
           detail: 'Machine or DB on incline bench',
           sets: 3,
@@ -492,6 +505,7 @@ window.SPINEFIT_DATA = {
         },
         {
           id: 'a_machine_chest_press',
+          movekitId: '180',
           name: 'Machine Chest Press',
           detail: 'Flat or slight incline · handles at mid-chest',
           sets: 3,
@@ -511,6 +525,7 @@ window.SPINEFIT_DATA = {
         },
         {
           id: 'a_leg_curl',
+          movekitId: '306',
           name: 'Seated or Lying Leg Curl',
           detail: 'Machine',
           sets: 3,
@@ -529,6 +544,7 @@ window.SPINEFIT_DATA = {
         },
         {
           id: 'a_pallof',
+          movekitId: '446',
           name: 'Cable Pallof Press',
           detail: 'Anti-rotation core',
           sets: 3,
@@ -548,6 +564,7 @@ window.SPINEFIT_DATA = {
         },
         {
           id: 'a_bird_dog',
+          movekitId: '228',
           name: 'Bird Dog',
           detail: '3-sec hold per rep',
           sets: 2,
@@ -575,6 +592,7 @@ window.SPINEFIT_DATA = {
       exercises: [
         {
           id: 'b_rev_lunge',
+          movekitId: '53',
           name: 'Supported Reverse Lunge',
           detail: 'Or Split Squat · hold rack/bench or DBs',
           sets: 3,
@@ -594,6 +612,7 @@ window.SPINEFIT_DATA = {
         },
         {
           id: 'b_lat_pd',
+          movekitId: '303',
           name: 'Lat Pulldown',
           detail: 'Neutral / V-grip to upper chest',
           sets: 3,
@@ -612,6 +631,7 @@ window.SPINEFIT_DATA = {
         },
         {
           id: 'b_incline_machine_press',
+          movekitId: '292',
           name: 'Incline Machine Chest Press',
           detail: 'Seated supported · neck-friendly angle',
           sets: 3,
@@ -631,6 +651,7 @@ window.SPINEFIT_DATA = {
         },
         {
           id: 'b_hip_thrust',
+          movekitId: '311',
           name: 'Glute Bridge / Hip Thrust',
           detail: 'Bench or machine',
           sets: 3,
@@ -649,6 +670,7 @@ window.SPINEFIT_DATA = {
         },
         {
           id: 'b_face_pull',
+          movekitId: '76',
           name: 'Cable Face Pull',
           detail: 'Light rope attachment',
           sets: 3,
@@ -667,6 +689,7 @@ window.SPINEFIT_DATA = {
         },
         {
           id: 'b_side_plank',
+          movekitId: '144',
           name: 'Side Plank',
           detail: 'Knees bent first → straight legs later',
           sets: 3,
@@ -694,6 +717,7 @@ window.SPINEFIT_DATA = {
       exercises: [
         {
           id: 'c_leg_ext',
+          movekitId: '183',
           name: 'Leg Extension Machine',
           detail: 'Zero spine load · controlled tempo',
           sets: 3,
@@ -713,6 +737,7 @@ window.SPINEFIT_DATA = {
         },
         {
           id: 'c_cable_row',
+          movekitId: '191',
           name: 'Seated Cable Row',
           detail: 'Neutral narrow/medium grip',
           sets: 3,
@@ -731,6 +756,7 @@ window.SPINEFIT_DATA = {
         },
         {
           id: 'c_chest_press',
+          movekitId: '67',
           name: 'Seated Cable Chest Press',
           detail: 'Light–moderate · core bracing',
           sets: 3,
@@ -749,6 +775,7 @@ window.SPINEFIT_DATA = {
         },
         {
           id: 'c_pull_through',
+          movekitId: '238',
           name: 'Cable Pull-Through',
           detail: 'Pure hip hinge (low shear)',
           sets: 3,
@@ -767,6 +794,7 @@ window.SPINEFIT_DATA = {
         },
         {
           id: 'c_calf_raise',
+          movekitId: '581',
           name: 'Leg-Press Calf Raise',
           detail: 'Or BW single-leg calf raise',
           sets: 3,
@@ -785,6 +813,7 @@ window.SPINEFIT_DATA = {
         },
         {
           id: 'c_dead_bug',
+          movekitId: '255',
           name: 'Dead Bug',
           detail: 'Anti-extension core',
           sets: 3,
@@ -804,6 +833,7 @@ window.SPINEFIT_DATA = {
         },
         {
           id: 'c_suitcase',
+          movekitId: '472',
           name: 'Suitcase Carry',
           detail: '1 moderate DB · tall walk',
           sets: 2,

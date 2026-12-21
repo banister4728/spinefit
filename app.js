@@ -3,9 +3,41 @@
   'use strict';
 
   const DATA = window.SPINEFIT_DATA;
-  const APP_VERSION = 'v1.12';
+  const MK_DB = (window.MOVEKIT_DB && Array.isArray(window.MOVEKIT_DB.exercises)) ? window.MOVEKIT_DB.exercises : [];
+  const MK_MAP = Object.create(null);
+  MK_DB.forEach(e => { MK_MAP[String(e.id)] = e; });
+  const APP_VERSION = 'v1.13';
   const STORE_KEY = 'spinefit_state_v1';
   const RING_CIRCUM = 2 * Math.PI * 96; // 603.19
+  function getNative() {
+    return (typeof window.SpineFitNative === 'object' && window.SpineFitNative) ? window.SpineFitNative : null;
+  }
+  const CAUTION_RE = /(crunch|sit[\s-]?up|russian twist|torso rotation|behind[\s-]the[\s-]neck|behind neck|upright row|barbell shrug|back squat|good morning|standing calf|conventional deadlift)/i;
+
+  function isSpineCaution(mk) {
+    if (!mk) return false;
+    return CAUTION_RE.test(mk.n) || (mk.a || []).some(a => CAUTION_RE.test(a));
+  }
+
+  function mkDemoUrl(mk) {
+    return mk && mk.s ? `https://movekit.com/exercises/${encodeURIComponent(mk.s)}` : '';
+  }
+
+  function renderMkMetaHtml(movekitId) {
+    const mk = movekitId ? MK_MAP[String(movekitId)] : null;
+    if (!mk) return '';
+    const pm = (mk.pm || []).map(m => `<span class="badge teal">${esc(m)}</span>`).join('');
+    const sm = (mk.sm || []).slice(0, 3).map(m => `<span class="badge sky">${esc(m)}</span>`).join('');
+    const eq = (mk.eq || []).join(', ');
+    const metaBits = [eq, mk.df, mk.m].filter(Boolean).join(' · ');
+    return `
+      <div class="mk-meta-box">
+        <div class="mk-tags">${pm}${sm}</div>
+        ${metaBits ? `<div class="small muted">${esc(metaBits)}</div>` : ''}
+        <a class="mk-link" href="${mkDemoUrl(mk)}" target="_blank" rel="noopener noreferrer">View demo on MoveKit ↗</a>
+      </div>
+    `;
+  }
 
   /* ---------------- State & Persistence ---------------- */
   const defaultState = () => ({
@@ -17,9 +49,13 @@
       age: DATA.profile.defaultAge
     },
     activeTab: 'today',
+    guideMode: 'safety',   // 'safety' | 'library'
     mobilityMode: 'daily', // 'daily' | 'desk' | 'warmup'
     gymDay: suggestGymDay(),
     cardioPlanId: 'w1_2',
+    customGymExercises: {
+      A: [], B: [], C: []   // user-added exercises from MoveKit library
+    },
     expandedCues: {},      // exerciseId -> boolean
     expandedNotes: {},     // exerciseId -> boolean
     lastWeights: {},       // exerciseId -> last weight string
@@ -58,6 +94,11 @@
         expandedNotes: parsed.expandedNotes || {},
         exerciseNotes: parsed.exerciseNotes || {},
         exerciseHistory: parsed.exerciseHistory || {},
+        customGymExercises: {
+          A: (parsed.customGymExercises && Array.isArray(parsed.customGymExercises.A)) ? parsed.customGymExercises.A : [],
+          B: (parsed.customGymExercises && Array.isArray(parsed.customGymExercises.B)) ? parsed.customGymExercises.B : [],
+          C: (parsed.customGymExercises && Array.isArray(parsed.customGymExercises.C)) ? parsed.customGymExercises.C : []
+        },
         activeGymSessionNotes: {
           A: (parsed.activeGymSessionNotes && parsed.activeGymSessionNotes.A) || {},
           B: (parsed.activeGymSessionNotes && parsed.activeGymSessionNotes.B) || {},
@@ -146,7 +187,20 @@
   function vibrate(pattern) {
     if (!state.settings.sound) return;
     try {
+      const n = getNative();
+      if (n && typeof n.vibrate === 'function') {
+        n.vibrate(JSON.stringify(Array.isArray(pattern) ? pattern : [pattern]));
+        return;
+      }
       if (navigator.vibrate) navigator.vibrate(pattern);
+    } catch {}
+  }
+
+  function cancelSpeech() {
+    try {
+      const n = getNative();
+      if (n && typeof n.stopSpeech === 'function') n.stopSpeech();
+      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
     } catch {}
   }
 
@@ -155,6 +209,17 @@
     if (!state.settings.voice || !text) {
       if (onEnd) onEnd();
       return;
+    }
+    const n = getNative();
+    if (n && typeof n.speak === 'function') {
+      try {
+        n.speak(String(text), Number(opts.rate || 0.98));
+        if (onEnd) {
+          const estMs = Math.max(900, Math.round((text.length * 72) / (opts.rate || 0.98) + 450));
+          setTimeout(onEnd, estMs);
+        }
+        return;
+      } catch {}
     }
     try {
       if (!('speechSynthesis' in window)) {
@@ -187,6 +252,10 @@
 
   let wakeLockSentinel = null;
   async function updateWakeLock() {
+    const n = getNative();
+    if (n && typeof n.setKeepScreenOn === 'function') {
+      try { n.setKeepScreenOn(!!state.settings.wakeLock); } catch {}
+    }
     if (!('wakeLock' in navigator)) return;
     if (state.settings.wakeLock) {
       if (wakeLockSentinel) return;
@@ -726,7 +795,7 @@
     } else {
       mob.remaining = Math.max(0, (mob.endAt - Date.now()) / 1000);
       stopMobTimer();
-      try { window.speechSynthesis && window.speechSynthesis.cancel(); } catch {}
+      cancelSpeech();
     }
     updateMobDOM();
   }
@@ -956,6 +1025,7 @@
     cuesEl.innerHTML = `
       <ul class="cue-list">${ex.cues.map(c => `<li>${esc(c)}</li>`).join('')}</ul>
       <div class="avoid-line">⚠️ ${esc(ex.avoid)}</div>
+      ${renderMkMetaHtml(ex.movekitId)}
     `;
 
     const qEl = document.getElementById('mobQueue');
@@ -1061,13 +1131,20 @@
     return bucket[ex.id];
   }
 
+  function getDayExercises(dayKey) {
+    const base = DATA.gymDays[dayKey].exercises;
+    const custom = (state.customGymExercises && state.customGymExercises[dayKey]) || [];
+    return [...base, ...custom];
+  }
+
   function renderGym() {
     const el = document.getElementById('view-gym');
     const dayKey = state.gymDay;
     const day = DATA.gymDays[dayKey];
+    const exercises = getDayExercises(dayKey);
 
-    const totalSets = day.exercises.reduce((a, e) => a + e.sets, 0);
-    const doneSets = day.exercises.reduce((a, e) => {
+    const totalSets = exercises.reduce((a, e) => a + e.sets, 0);
+    const doneSets = exercises.reduce((a, e) => {
       const rows = getGymRows(dayKey, e);
       return a + rows.filter(r => r.done).length;
     }, 0);
@@ -1096,6 +1173,7 @@
       <div id="gymExercises"></div>
 
       <div class="btn-row" style="margin-top:8px;">
+        <button class="btn secondary full" id="gymAddLibBtn">+ Add Exercise from MoveKit (${MK_DB.length})</button>
         <button class="btn primary full" id="gymFinishBtn">Finish &amp; Log Day ${dayKey}</button>
         <button class="btn ghost full" id="gymResetSetsBtn">Clear Checkmarks for Day ${dayKey}</button>
       </div>
@@ -1114,8 +1192,13 @@
       switchTab('mobility');
     });
 
+    el.querySelector('#gymAddLibBtn').addEventListener('click', () => {
+      state.guideMode = 'library';
+      switchTab('guide');
+    });
+
     const listEl = el.querySelector('#gymExercises');
-    day.exercises.forEach(ex => {
+    exercises.forEach(ex => {
       const rows = getGymRows(dayKey, ex);
       const allDone = rows.every(r => r.done);
       const cuesOpen = !!state.expandedCues[ex.id];
@@ -1132,7 +1215,10 @@
             <h3 class="ex-name">${esc(ex.name)}</h3>
             <div class="ex-detail">${esc(ex.detail)}</div>
           </div>
-          ${ex.timed ? `<button class="btn secondary sm" data-timed="${ex.id}">⏱ Timer</button>` : ''}
+          <div style="display:flex;gap:6px;align-items:center;flex-shrink:0;">
+            ${ex.timed ? `<button class="btn secondary sm" data-timed="${ex.id}">⏱ Timer</button>` : ''}
+            ${ex.isCustom ? `<button class="ex-hist-del" data-del-custom="${ex.id}" title="Remove exercise" aria-label="Remove exercise">🗑</button>` : ''}
+          </div>
         </div>
         <div class="ex-tags">
           <span class="badge teal">${ex.sets} × ${esc(ex.repRange)}</span>
@@ -1151,6 +1237,7 @@
           <div class="cue-box">
             <ul class="cue-list">${ex.cues.map(c => `<li>${esc(c)}</li>`).join('')}</ul>
             <div class="avoid-line">⚠️ ${esc(ex.avoid)}</div>
+            ${renderMkMetaHtml(ex.movekitId)}
           </div>
         ` : ''}
         ${notesOpen ? `
@@ -1227,8 +1314,19 @@
 
     listEl.querySelectorAll('[data-hist-open]').forEach(btn => {
       btn.addEventListener('click', () => {
-        const ex = day.exercises.find(e => e.id === btn.dataset.histOpen);
+        const ex = exercises.find(e => e.id === btn.dataset.histOpen);
         if (ex) openExerciseHistoryModal(ex, dayKey);
+      });
+    });
+
+    listEl.querySelectorAll('[data-del-custom]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.delCustom;
+        if (!confirm('Remove this custom exercise from Day ' + dayKey + '? (History stays saved.)')) return;
+        state.customGymExercises[dayKey] = (state.customGymExercises[dayKey] || []).filter(e => e.id !== id);
+        saveState();
+        renderGym();
+        toast('Exercise removed');
       });
     });
 
@@ -1252,7 +1350,7 @@
         ensureAudio();
         const exId = btn.dataset.checkEx;
         const si = Number(btn.dataset.checkSi);
-        const ex = day.exercises.find(e => e.id === exId);
+        const ex = exercises.find(e => e.id === exId);
         const row = state.activeGymSession[dayKey][exId][si];
         row.done = !row.done;
         if (row.w !== '') state.lastWeights[exId] = row.w;
@@ -1267,13 +1365,13 @@
 
     listEl.querySelectorAll('[data-timed]').forEach(btn => {
       btn.addEventListener('click', () => {
-        const ex = day.exercises.find(e => e.id === btn.dataset.timed);
+        const ex = exercises.find(e => e.id === btn.dataset.timed);
         if (ex && ex.timed) openTimedModal(ex);
       });
     });
 
     el.querySelector('#gymFinishBtn').addEventListener('click', () => {
-      const doneCount = day.exercises.reduce((a, e) => a + getGymRows(dayKey, e).filter(r => r.done).length, 0);
+      const doneCount = exercises.reduce((a, e) => a + getGymRows(dayKey, e).filter(r => r.done).length, 0);
       if (doneCount === 0) {
         toast('Check off at least 1 set first');
         return;
@@ -1285,7 +1383,7 @@
         summary: `${doneCount}/${totalSets} sets completed`,
         onSaved: (traffic) => {
           const nowISO = new Date().toISOString();
-          day.exercises.forEach(ex => {
+          exercises.forEach(ex => {
             const rows = getGymRows(dayKey, ex);
             const completed = rows.filter(r => r.done);
             if (completed.length > 0) {
@@ -1318,7 +1416,7 @@
     });
 
     el.querySelector('#gymResetSetsBtn').addEventListener('click', () => {
-      day.exercises.forEach(ex => {
+      exercises.forEach(ex => {
         getGymRows(dayKey, ex).forEach(r => { r.done = false; });
       });
       saveState();
@@ -1783,10 +1881,183 @@
     }).join('');
   }
 
-  /* ---------------- 5. GUIDE & HISTORY VIEW ---------------- */
+  /* ---------------- 5. GUIDE, LIBRARY & HISTORY VIEW ---------------- */
+  const libState = { query: '', muscle: '', equipment: '', hideCaution: false, limit: 40 };
+
+  function openMoveKitModal(mk) {
+    if (!mk) return;
+    const caution = isSpineCaution(mk);
+    document.getElementById('mkEyebrow').textContent = (mk.pm || []).join(' · ') || 'MoveKit Database';
+    document.getElementById('mkTitle').textContent = mk.n;
+    const body = document.getElementById('mkBody');
+    body.innerHTML = `
+      ${caution ? `<div class="avoid-line" style="margin-bottom:10px;">⚠️ <strong>Spine Caution (C3–C7 / L4–5):</strong> This movement pattern often loads or twists sensitive spine segments. Check with your doctor/physio before adding.</div>` : ''}
+      <div class="mk-tags" style="margin-bottom:8px;">
+        ${(mk.pm || []).map(m => `<span class="badge teal">${esc(m)}</span>`).join('')}
+        ${(mk.sm || []).map(m => `<span class="badge sky">${esc(m)}</span>`).join('')}
+        ${mk.u ? `<span class="badge yellow">Unilateral</span>` : ''}
+      </div>
+      <div class="lib-detail-grid">
+        <div class="lib-kv"><div class="lib-kv-k">Equipment</div><div class="lib-kv-v">${esc((mk.eq || []).join(', ') || '—')}</div></div>
+        <div class="lib-kv"><div class="lib-kv-k">Difficulty</div><div class="lib-kv-v">${esc(mk.df || '—')}</div></div>
+        <div class="lib-kv"><div class="lib-kv-k">Pattern</div><div class="lib-kv-v">${esc((mk.mp || []).join(', ') || '—')}</div></div>
+        <div class="lib-kv"><div class="lib-kv-k">Mechanic</div><div class="lib-kv-v">${esc([mk.m, mk.ft].filter(Boolean).join(' · ') || '—')}</div></div>
+      </div>
+      ${(mk.a && mk.a.length) ? `<p class="muted" style="margin-bottom:10px;"><strong>Also known as:</strong> ${esc(mk.a.join(', '))}</p>` : ''}
+      ${mk.met ? `<p class="muted" style="margin-bottom:12px;">Est. energy: <strong>${esc(mk.met)} MET</strong></p>` : ''}
+      <a class="btn secondary full" href="${mkDemoUrl(mk)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none;margin-bottom:10px;">View 3D Demo on MoveKit ↗</a>
+      <div class="field-label" style="margin-top:6px;">Add to Gym Routine:</div>
+      <div class="btn-row">
+        <button class="btn primary sm" style="flex:1;" data-add-day="A">+ Day A</button>
+        <button class="btn primary sm" style="flex:1;" data-add-day="B">+ Day B</button>
+        <button class="btn primary sm" style="flex:1;" data-add-day="C">+ Day C</button>
+      </div>
+      <div class="small muted" style="text-align:center;margin-top:12px;">Exercise data by MoveKit (movekit.com), CC BY 4.0</div>
+    `;
+    body.querySelectorAll('[data-add-day]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const dKey = btn.dataset.addDay;
+        if (!state.customGymExercises[dKey]) state.customGymExercises[dKey] = [];
+        const newId = `mk_${mk.id}`;
+        const existing = getDayExercises(dKey).some(e => e.id === newId || String(e.movekitId) === String(mk.id));
+        if (existing) {
+          toast(`Already in Day ${dKey}`);
+          return;
+        }
+        state.customGymExercises[dKey].push({
+          id: newId,
+          movekitId: String(mk.id),
+          isCustom: true,
+          name: mk.n,
+          detail: `${(mk.eq || []).join(', ') || 'Gym'} · Added from MoveKit`,
+          sets: 3,
+          repRange: '10–12',
+          repMin: 10,
+          repMax: 12,
+          defaultRest: 75,
+          rpe: '6–7',
+          defaultWeight: (mk.eq || []).includes('Bodyweight') && mk.eq.length === 1 ? 'BW' : '',
+          cues: [
+            `Primary focus: ${(mk.pm || []).join(', ') || 'controlled movement'}.`,
+            'Keep neck neutral/long and ribs gently stacked over hips.',
+            'Leave 3–4 clean reps in the tank; smooth 2–3s lowering.'
+          ],
+          avoid: caution
+            ? '⚠️ Spine caution move — stop immediately if you feel neck/back pinching or tingling.'
+            : 'Stop immediately if any move spreads tingling into your arm, shin, or ankle.'
+        });
+        saveState();
+        document.getElementById('mkModal').classList.add('hidden');
+        toast(`Added ${mk.n} to Day ${dKey}`);
+        state.gymDay = dKey;
+        switchTab('gym');
+      });
+    });
+    document.getElementById('mkModal').classList.remove('hidden');
+  }
+
+  document.getElementById('mkClose').addEventListener('click', () => {
+    document.getElementById('mkModal').classList.add('hidden');
+  });
+
+  function renderLibraryResults(container) {
+    const q = libState.query.trim().toLowerCase();
+    const filtered = MK_DB.filter(e => {
+      if (libState.muscle && !(e.pm || []).includes(libState.muscle)) return false;
+      if (libState.equipment && !(e.eq || []).includes(libState.equipment)) return false;
+      if (libState.hideCaution && isSpineCaution(e)) return false;
+      if (q) {
+        const hay = `${e.n} ${(e.a || []).join(' ')} ${(e.pm || []).join(' ')} ${(e.eq || []).join(' ')}`.toLowerCase();
+        if (!q.split(/\s+/).every(t => hay.includes(t))) return false;
+      }
+      return true;
+    });
+
+    const countEl = document.getElementById('libCount');
+    if (countEl) countEl.textContent = `${filtered.length} of ${MK_DB.length}`;
+
+    const shown = filtered.slice(0, libState.limit);
+    container.innerHTML = shown.map(mk => {
+      const caution = isSpineCaution(mk);
+      return `<button class="lib-card ${caution ? 'caution' : ''}" data-mk-id="${esc(mk.id)}">
+        <div style="min-width:0;flex:1;">
+          <div class="lib-name">${esc(mk.n)}</div>
+          <div class="lib-sub">${esc((mk.pm || []).join(', '))}${(mk.eq || []).length ? ` · ${esc(mk.eq.join(', '))}` : ''}</div>
+        </div>
+        <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex-shrink:0;">
+          ${caution ? `<span class="badge red">Caution</span>` : `<span class="badge teal">${esc(mk.df || 'info')}</span>`}
+        </div>
+      </button>`;
+    }).join('') + (filtered.length > shown.length
+      ? `<button class="btn secondary full" id="libMoreBtn">Show more (${filtered.length - shown.length} left)</button>`
+      : (filtered.length === 0 ? `<p class="muted" style="text-align:center;padding:18px 0;">No exercises match those filters.</p>` : ''));
+
+    container.querySelectorAll('[data-mk-id]').forEach(btn => {
+      btn.addEventListener('click', () => openMoveKitModal(MK_MAP[btn.dataset.mkId]));
+    });
+    const moreBtn = container.querySelector('#libMoreBtn');
+    if (moreBtn) {
+      moreBtn.addEventListener('click', () => {
+        libState.limit += 40;
+        renderLibraryResults(container);
+      });
+    }
+  }
+
   function renderGuide() {
     const el = document.getElementById('view-guide');
-    el.innerHTML = `
+    const mode = state.guideMode === 'library' ? 'library' : 'safety';
+
+    const segHtml = `
+      <div class="seg-bar">
+        <button class="seg-btn ${mode === 'safety' ? 'active' : ''}" data-gm="safety">Safety &amp; Log</button>
+        <button class="seg-btn ${mode === 'library' ? 'active' : ''}" data-gm="library">Library (${MK_DB.length})</button>
+      </div>
+    `;
+
+    if (mode === 'library') {
+      const muscles = Array.from(new Set(MK_DB.flatMap(e => e.pm || []))).sort();
+      const equips = Array.from(new Set(MK_DB.flatMap(e => e.eq || []))).sort();
+      el.innerHTML = `${segHtml}
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
+            <div class="hero-eyebrow" style="margin:0;">MoveKit Exercise Library</div>
+            <span class="badge sky" id="libCount">${MK_DB.length}</span>
+          </div>
+          <input id="libSearch" class="input" type="search" placeholder="Search name, muscle, alias (e.g., cable row)..." value="${esc(libState.query)}" />
+          <div class="lib-filters">
+            <select id="libMuscle" class="input">
+              <option value="">All Muscles</option>
+              ${muscles.map(m => `<option value="${esc(m)}" ${libState.muscle === m ? 'selected' : ''}>${esc(m)}</option>`).join('')}
+            </select>
+            <select id="libEquip" class="input">
+              <option value="">All Equipment</option>
+              ${equips.map(q => `<option value="${esc(q)}" ${libState.equipment === q ? 'selected' : ''}>${esc(q)}</option>`).join('')}
+            </select>
+          </div>
+          <label style="display:flex;align-items:center;gap:8px;margin-top:9px;font-size:12.5px;color:var(--text-soft);cursor:pointer;">
+            <input type="checkbox" id="libHideCaution" ${libState.hideCaution ? 'checked' : ''} />
+            Hide spine-caution patterns (crunches, twists, heavy axial loads)
+          </label>
+        </div>
+        <div id="libResults"></div>
+        <div class="card" style="text-align:center;">
+          <div class="small muted">Exercise data by <a href="https://movekit.com" target="_blank" rel="noopener noreferrer" style="color:var(--sky);">MoveKit</a>, licensed under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener nofollow" style="color:var(--sky);">CC BY 4.0</a>.</div>
+        </div>
+      `;
+      el.querySelectorAll('[data-gm]').forEach(btn => {
+        btn.addEventListener('click', () => { state.guideMode = btn.dataset.gm; saveState(); renderGuide(); });
+      });
+      const resEl = el.querySelector('#libResults');
+      el.querySelector('#libSearch').addEventListener('input', (e) => { libState.query = e.target.value; libState.limit = 40; renderLibraryResults(resEl); });
+      el.querySelector('#libMuscle').addEventListener('change', (e) => { libState.muscle = e.target.value; libState.limit = 40; renderLibraryResults(resEl); });
+      el.querySelector('#libEquip').addEventListener('change', (e) => { libState.equipment = e.target.value; libState.limit = 40; renderLibraryResults(resEl); });
+      el.querySelector('#libHideCaution').addEventListener('change', (e) => { libState.hideCaution = e.target.checked; libState.limit = 40; renderLibraryResults(resEl); });
+      renderLibraryResults(resEl);
+      return;
+    }
+
+    el.innerHTML = `${segHtml}
       <div class="section-head">
         <h3 class="section-title">Traffic-Light Symptom Rule</h3>
       </div>
@@ -1839,11 +2110,18 @@
       </div>
 
       <div class="card" style="text-align:center;">
-        <div class="small muted" style="margin-bottom:10px;">SpineFit ${APP_VERSION} · Offline PWA · Built for Pixel 9a</div>
-        <button class="btn secondary sm" id="updateAppBtn">↻ Check for Update &amp; Refresh</button>
-        <div class="small muted" style="margin-top:7px;">Refreshes app files only — keeps all weights &amp; logs safe.</div>
+        <div class="small muted" style="margin-bottom:8px;">SpineFit ${APP_VERSION} · Android / Offline PWA</div>
+        <div class="small muted" style="margin-bottom:10px;">Exercise data by <a href="https://movekit.com" target="_blank" rel="noopener noreferrer" style="color:var(--sky);">MoveKit</a> (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener nofollow" style="color:var(--sky);">CC BY 4.0</a>)</div>
+        ${getNative() ? `<div class="small muted">Installed Android App build</div>` : `
+          <button class="btn secondary sm" id="updateAppBtn">↻ Check for Update &amp; Refresh</button>
+          <div class="small muted" style="margin-top:7px;">Refreshes app files only — keeps all weights &amp; logs safe.</div>
+        `}
       </div>
     `;
+
+    el.querySelectorAll('[data-gm]').forEach(btn => {
+      btn.addEventListener('click', () => { state.guideMode = btn.dataset.gm; saveState(); renderGuide(); });
+    });
 
     el.querySelector('#exportBtn').addEventListener('click', () => {
       const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
@@ -1885,10 +2163,10 @@
       toast('Data cleared');
     });
 
-    el.querySelector('#updateAppBtn').addEventListener('click', async () => {
-      const btn = el.querySelector('#updateAppBtn');
-      btn.disabled = true;
-      btn.textContent = 'Updating...';
+    const updBtn = el.querySelector('#updateAppBtn');
+    if (updBtn) updBtn.addEventListener('click', async () => {
+      updBtn.disabled = true;
+      updBtn.textContent = 'Updating...';
       toast('Refreshing app files...');
       try {
         if ('caches' in window) {
@@ -1953,7 +2231,7 @@
   });
 
   /* ---------------- Service Worker & Init ---------------- */
-  if ('serviceWorker' in navigator) {
+  if (!getNative() && 'serviceWorker' in navigator) {
     window.addEventListener('load', () => {
       navigator.serviceWorker.register('./sw.js').catch(() => {});
     });

@@ -1,0 +1,84 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'index.html'
+      - 'styles.css'
+      - 'data.js'
+      - 'movekit-db.js'
+      - 'app.js'
+      - 'package.json'
+      - 'capacitor.config.json'
+      - 'android/**'
+      - '.github/workflows/android-apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Install dependencies & sync Capacitor Android
+        run: |
+          npm ci || npm install
+          npm run cap:sync
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build Android APK (Debug, sideload-ready)
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Rename APK with version
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          cp android/app/build/outputs/apk/debug/app-debug.apk "SpineFit-v${VERSION}.apk"
+          echo "APK_FILE=SpineFit-v${VERSION}.apk" >> "$GITHUB_ENV"
+          echo "APP_VER=v${VERSION}" >> "$GITHUB_ENV"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SpineFit-Android-APK
+          path: ${{ env.APK_FILE }}
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.APP_VER }}
+          name: SpineFit ${{ env.APP_VER }} (Android APK)
+          body: |
+            Installable Android APK for Pixel 9a (and any Android 5.1+ phone).
+
+            ### Highlights
+            - Native Android **Text-to-Speech** voice pacing & countdowns
+            - Native Android **haptics** & **Keep Screen On** during workouts
+            - Built-in **MoveKit 697-exercise library** (CC BY 4.0) with muscle/equipment filters, spine-caution tags, and `+ Add to Day A/B/C`
+            - Persistent exercise notes, per-session comments, and exercise history
+
+            ### Install on Pixel 9a
+            Download `${{ env.APK_FILE }}` below, tap it, allow "Install unknown apps" for Chrome/Files if prompted, and install.
+          files: ${{ env.APK_FILE }}
+          make_latest: 'true'

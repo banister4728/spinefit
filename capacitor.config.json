@@ -1,0 +1,16 @@
+{
+  "appId": "com.banister.spinefit",
+  "appName": "SpineFit",
+  "webDir": "www",
+  "backgroundColor": "#0b1120",
+  "android": {
+    "allowMixedContent": false,
+    "backgroundColor": "#0b1120",
+    "buildOptions": {
+      "releaseType": "APK"
+    }
+  },
+  "server": {
+    "androidScheme": "https"
+  }
+}

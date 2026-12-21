@@ -693,6 +693,83 @@ html, body {
   border-top: 1px dashed var(--line);
 }
 
+/* MoveKit Exercise Metadata & Library */
+.mk-meta-box {
+  margin-top: 9px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.mk-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.mk-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--sky);
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: none;
+  margin-top: 2px;
+}
+.mk-link:active { opacity: 0.7; }
+
+.lib-filters {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 8px;
+}
+.lib-card {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 13px;
+  background: var(--bg-card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  margin-bottom: 8px;
+  width: 100%;
+  text-align: left;
+  color: var(--text);
+  cursor: pointer;
+}
+.lib-card:active { transform: scale(0.99); }
+.lib-card.caution { border-color: rgba(251, 113, 133, 0.32); }
+.lib-name { font-size: 14px; font-weight: 700; line-height: 1.25; }
+.lib-sub { font-size: 11.5px; color: var(--text-dim); margin-top: 3px; }
+.lib-detail-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 10px 0 12px;
+}
+.lib-kv {
+  background: var(--bg-card);
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  padding: 8px 10px;
+}
+.lib-kv-k {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-dim);
+  font-weight: 700;
+}
+.lib-kv-v {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+  margin-top: 2px;
+}
+
 .sets-table {
   display: flex;
   flex-direction: column;

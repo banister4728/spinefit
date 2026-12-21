@@ -181,9 +181,24 @@
     </div>
   </div>
 
+  <!-- MoveKit Exercise Detail Modal -->
+  <div class="modal-overlay hidden" id="mkModal" aria-modal="true" role="dialog">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <div>
+          <div class="modal-eyebrow" id="mkEyebrow">MoveKit Exercise</div>
+          <h2 class="modal-title" id="mkTitle">Exercise Name</h2>
+        </div>
+        <button class="icon-btn" id="mkClose" aria-label="Close exercise details">✕</button>
+      </div>
+      <div id="mkBody"></div>
+    </div>
+  </div>
+
   <!-- Toast Notification -->
   <div class="toast hidden" id="toast" role="status"></div>
 
+  <script src="./movekit-db.js"></script>
   <script src="./data.js"></script>
   <script src="./app.js"></script>
 </body>
