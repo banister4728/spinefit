@@ -165,6 +165,19 @@
           <span>Tingling/numbness down shin/arm</span>
         </button>
       </div>
+      <div id="fmCardioExtra" class="hidden" style="margin-bottom:12px;">
+        <div id="fmCardioPreview" class="hr-tip-box" style="margin-bottom:10px;"></div>
+        <div class="hr-grid">
+          <div>
+            <label class="field-label" for="fmDist">Distance (km, optional)</label>
+            <input id="fmDist" class="input" type="number" step="0.01" min="0" max="100" inputmode="decimal" placeholder="e.g. 3.45" />
+          </div>
+          <div>
+            <label class="field-label" for="fmRpe">Effort 1–10 (optional)</label>
+            <input id="fmRpe" class="input" type="number" min="1" max="10" inputmode="numeric" placeholder="e.g. 4 = easy" />
+          </div>
+        </div>
+      </div>
       <label class="field-label" for="fmNotes">Optional note (pain side, weight feel, etc.)</label>
       <textarea id="fmNotes" class="input" rows="2" placeholder="e.g., Right shin stayed completely calm; leg press felt solid."></textarea>
       <button class="btn primary full" id="fmSave" style="margin-top:14px;">Save to Log</button>

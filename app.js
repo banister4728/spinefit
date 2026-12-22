@@ -7,7 +7,7 @@
   const MK_MAP = Object.create(null);
   MK_DB.forEach(e => { MK_MAP[String(e.id)] = e; });
   const FEDB = window.FEDB_DATA || { cdnBase: '', sf: {}, mk: {} };
-  const APP_VERSION = 'v1.19.1';
+  const APP_VERSION = 'v1.20.0';
   const STORE_KEY = 'spinefit_state_v1';
   const RING_CIRCUM = 2 * Math.PI * 96; // 603.19
   function getNative() {
@@ -1768,6 +1768,9 @@
   };
 
   const hrStats = {
+    startedAt: '',
+    activeSec: 0,
+    lastTickAt: 0,
     samples: 0,
     sum: 0,
     min: 0,
@@ -1775,11 +1778,23 @@
     totalSec: 0,
     inZoneSec: 0,
     aboveZoneSec: 0,
+    tooHighSec: 0,
     belowZoneSec: 0,
+    highAlerts: 0,
+    jogBpmList: [],
+    jogSec: 0,
+    jogInZoneSec: 0,
+    jogAboveSec: 0,
+    walkSamples: 0,
+    walkSum: 0,
+    segStats: {},
     lastSampleAt: 0
   };
 
   function resetHrStats() {
+    hrStats.startedAt = '';
+    hrStats.activeSec = 0;
+    hrStats.lastTickAt = 0;
     hrStats.samples = 0;
     hrStats.sum = 0;
     hrStats.min = 0;
@@ -1787,12 +1802,52 @@
     hrStats.totalSec = 0;
     hrStats.inZoneSec = 0;
     hrStats.aboveZoneSec = 0;
+    hrStats.tooHighSec = 0;
     hrStats.belowZoneSec = 0;
+    hrStats.highAlerts = 0;
+    hrStats.jogBpmList = [];
+    hrStats.jogSec = 0;
+    hrStats.jogInZoneSec = 0;
+    hrStats.jogAboveSec = 0;
+    hrStats.walkSamples = 0;
+    hrStats.walkSum = 0;
+    hrStats.segStats = {};
     hrStats.lastSampleAt = 0;
     hr.highSinceAt = 0;
     hr.inZoneSinceAt = 0;
     hr.lastAlertAt = 0;
     hr.alertedHigh = false;
+  }
+
+  function ensureSegStat(idx) {
+    const seg = cardio.segs[idx];
+    if (!seg) return null;
+    if (!hrStats.segStats[idx]) {
+      hrStats.segStats[idx] = {
+        idx,
+        phase: seg.phase,
+        label: seg.label,
+        plannedSec: seg.duration,
+        elapsedSec: 0,
+        samples: 0,
+        sum: 0,
+        min: 0,
+        max: 0,
+        startBpm: 0,
+        endBpm: 0
+      };
+    }
+    return hrStats.segStats[idx];
+  }
+
+  function flushCardioClock() {
+    if (!hrStats.lastTickAt) return;
+    const now = Date.now();
+    const dt = Math.max(0, Math.min(5, (now - hrStats.lastTickAt) / 1000));
+    hrStats.activeSec += dt;
+    const segRec = ensureSegStat(cardio.idx);
+    if (segRec) segRec.elapsedSec += dt;
+    hrStats.lastTickAt = now;
   }
 
   function getHrSummaryObject() {
@@ -1806,6 +1861,210 @@
       pctInZone: pctIn,
       samples: hrStats.samples
     };
+  }
+
+  function buildRunDataObject(completedFull = false) {
+    flushCardioClock();
+    const z2 = calcZone2();
+    const plannedSec = cardio.segs.reduce((a, s) => a + s.duration, 0);
+    const actualSec = Math.round(hrStats.activeSec);
+    const segList = Object.keys(hrStats.segStats)
+      .map(k => hrStats.segStats[k])
+      .sort((a, b) => a.idx - b.idx);
+
+    let hrBlock = null;
+    if (hrStats.samples >= 5) {
+      const tSec = Math.max(1, hrStats.totalSec);
+      const pctBelow = Math.round((hrStats.belowZoneSec / tSec) * 100);
+      const pctIn = Math.round((hrStats.inZoneSec / tSec) * 100);
+      const pctAbove = Math.round((hrStats.aboveZoneSec / tSec) * 100);
+      const pctTooHigh = Math.round((hrStats.tooHighSec / tSec) * 100);
+
+      const jList = hrStats.jogBpmList;
+      let jogAvg = null, jogMin = null, jogMax = null, jogPctIn = null, jogPctAbove = null;
+      let jogFirstHalfAvg = null, jogSecondHalfAvg = null, cardiacDriftBpm = null;
+      if (jList.length >= 5) {
+        let jSum = 0, jMin = jList[0], jMax = jList[0];
+        for (let i = 0; i < jList.length; i++) {
+          const v = jList[i];
+          jSum += v;
+          if (v < jMin) jMin = v;
+          if (v > jMax) jMax = v;
+        }
+        jogAvg = Math.round(jSum / jList.length);
+        jogMin = jMin;
+        jogMax = jMax;
+        if (hrStats.jogSec > 0) {
+          jogPctIn = Math.round((hrStats.jogInZoneSec / hrStats.jogSec) * 100);
+          jogPctAbove = Math.round((hrStats.jogAboveSec / hrStats.jogSec) * 100);
+        }
+        if (jList.length >= 10) {
+          const mid = Math.floor(jList.length / 2);
+          let s1 = 0, s2 = 0;
+          for (let i = 0; i < mid; i++) s1 += jList[i];
+          for (let i = mid; i < jList.length; i++) s2 += jList[i];
+          jogFirstHalfAvg = Math.round(s1 / mid);
+          jogSecondHalfAvg = Math.round(s2 / (jList.length - mid));
+          cardiacDriftBpm = jogSecondHalfAvg - jogFirstHalfAvg;
+        }
+      }
+
+      const walkAvg = hrStats.walkSamples >= 3 ? Math.round(hrStats.walkSum / hrStats.walkSamples) : null;
+      const walkDrops = [];
+      let cooldownDropBpm = null;
+      for (let i = 0; i < segList.length; i++) {
+        const cur = segList[i];
+        if (cur.phase === 'walk' && cur.samples >= 3 && cur.endBpm > 0) {
+          const prev = hrStats.segStats[cur.idx - 1];
+          if (prev && prev.phase === 'jog' && prev.endBpm > 0) {
+            walkDrops.push(prev.endBpm - cur.endBpm);
+          }
+        }
+        if (cur.phase === 'cooldown' && cur.samples >= 5 && cur.startBpm > 0 && cur.endBpm > 0) {
+          cooldownDropBpm = cur.startBpm - cur.endBpm;
+        }
+      }
+      const avgWalkDropBpm = walkDrops.length
+        ? Math.round(walkDrops.reduce((a, b) => a + b, 0) / walkDrops.length)
+        : null;
+
+      hrBlock = {
+        avg: Math.round(hrStats.sum / hrStats.samples),
+        min: hrStats.min,
+        max: hrStats.max,
+        samples: hrStats.samples,
+        pctBelow,
+        pctIn,
+        pctAbove,
+        pctTooHigh,
+        highAlerts: hrStats.highAlerts,
+        jogAvg,
+        jogMin,
+        jogMax,
+        jogSamples: jList.length,
+        jogPctIn,
+        jogPctAbove,
+        jogFirstHalfAvg,
+        jogSecondHalfAvg,
+        cardiacDriftBpm,
+        walkAvg,
+        avgWalkDropBpm,
+        cooldownDropBpm
+      };
+    }
+
+    const intervals = segList
+      .filter(s => s.elapsedSec >= 5 || s.samples > 0)
+      .map(s => ({
+        phase: s.phase,
+        label: s.label,
+        sec: Math.round(s.elapsedSec),
+        avg: s.samples ? Math.round(s.sum / s.samples) : null,
+        max: s.samples ? s.max : null,
+        end: s.samples ? s.endBpm : null
+      }));
+
+    return {
+      actualSec,
+      plannedSec,
+      completedFull: !!completedFull,
+      distanceKm: null,
+      avgPaceSecPerKm: null,
+      rpe: null,
+      targetZ2: {
+        low: z2.low,
+        high: z2.high,
+        rhr: Number(state.settings.restingHR) || 0,
+        age: Number(state.settings.age) || 48
+      },
+      hr: hrBlock,
+      intervals
+    };
+  }
+
+  function fmtPace(secPerKm) {
+    if (!Number.isFinite(secPerKm) || secPerKm <= 0) return '';
+    const m = Math.floor(secPerKm / 60);
+    const s = Math.round(secPerKm % 60);
+    if (s === 60) return `${m + 1}:00/km`;
+    return `${m}:${String(s).padStart(2, '0')}/km`;
+  }
+
+  function formatRunReport(h) {
+    const dt = new Date(h.dateISO).toLocaleString('en-SG', { dateStyle: 'medium', timeStyle: 'short' });
+    const lines = [];
+    lines.push(`SpineFit Run Report — ${dt}`);
+    lines.push(`Plan: ${h.title || h.ref || 'Zone 2'}`);
+    const rd = h.runData;
+    if (rd) {
+      const durBits = [`Duration: ${fmtTime(rd.actualSec)} / ${fmtTime(rd.plannedSec)}${rd.completedFull ? ' (Completed)' : ' (Logged early)'}`];
+      if (rd.distanceKm) {
+        const pace = rd.avgPaceSecPerKm ? ` (${fmtPace(rd.avgPaceSecPerKm)})` : '';
+        durBits.push(`Distance: ${rd.distanceKm} km${pace}`);
+      }
+      if (rd.rpe) durBits.push(`Effort: ${rd.rpe}/10`);
+      lines.push(durBits.join(' | '));
+    } else if (h.summary) {
+      lines.push(`Summary: ${h.summary}`);
+    }
+    lines.push(`Spine Check-In: ${(h.traffic || 'green').toUpperCase()}${h.note ? ` — Note: ${h.note}` : ''}`);
+    if (rd && rd.targetZ2) {
+      lines.push(`Target Z2: ${rd.targetZ2.low}–${rd.targetZ2.high} bpm (RHR ${rd.targetZ2.rhr || '—'}, Age ${rd.targetZ2.age})`);
+    }
+    if (rd && rd.hr) {
+      const x = rd.hr;
+      lines.push(`Overall HR: Avg ${x.avg} · Min ${x.min} · Max ${x.max} bpm | Zones: Below ${x.pctBelow}% · In Z2 ${x.pctIn}% · Above ${x.pctAbove}% · Too High ${x.pctTooHigh}% | High Alerts: ${x.highAlerts}`);
+      if (x.jogAvg !== null) {
+        let jLine = `Jog HR: Avg ${x.jogAvg} · Max ${x.jogMax} bpm`;
+        if (x.jogPctIn !== null) jLine += ` (In Z2 ${x.jogPctIn}%, Above ${x.jogPctAbove}%)`;
+        if (x.cardiacDriftBpm !== null) {
+          const sign = x.cardiacDriftBpm >= 0 ? '+' : '';
+          jLine += ` | Drift (1st→2nd half): ${x.jogFirstHalfAvg} → ${x.jogSecondHalfAvg} (${sign}${x.cardiacDriftBpm} bpm)`;
+        }
+        lines.push(jLine);
+      }
+      const recBits = [];
+      if (x.walkAvg !== null) {
+        recBits.push(`Walk avg ${x.walkAvg} bpm${x.avgWalkDropBpm !== null ? ` (avg drop ${x.avgWalkDropBpm >= 0 ? '-' : '+'}${Math.abs(x.avgWalkDropBpm)} bpm)` : ''}`);
+      }
+      if (x.cooldownDropBpm !== null) {
+        recBits.push(`Cool-down drop ${x.cooldownDropBpm >= 0 ? '-' : '+'}${Math.abs(x.cooldownDropBpm)} bpm`);
+      }
+      if (recBits.length) lines.push(`Recovery: ${recBits.join(' · ')}`);
+    } else if (h.hrSummary) {
+      lines.push(`Overall HR: Avg ${h.hrSummary.avg} · Min ${h.hrSummary.min} · Max ${h.hrSummary.max} bpm · ${h.hrSummary.pctInZone}% in Z2`);
+    }
+    if (rd && Array.isArray(rd.intervals) && rd.intervals.length) {
+      lines.push('Intervals:');
+      rd.intervals.forEach(iv => {
+        const hrPart = iv.avg !== null ? `avg ${iv.avg} (max ${iv.max}${iv.end ? `, end ${iv.end}` : ''})` : 'no HR';
+        lines.push(`- ${iv.label} (${fmtTime(iv.sec)}): ${hrPart}`);
+      });
+    }
+    return lines.join('\n');
+  }
+
+  async function copyToClipboard(text) {
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch {}
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return ok;
+    } catch {
+      return false;
+    }
   }
 
   function formatHrSummary() {
@@ -1859,6 +2118,7 @@
           : `Heart rate ${bpm}. Slightly above Zone 2. Ease your pace.`;
         playCue('tick');
         speak(msg);
+        hrStats.highAlerts++;
         hr.lastAlertAt = now;
         hr.alertedHigh = true;
       }
@@ -1890,13 +2150,36 @@
       hrStats.sum += rounded;
       hrStats.min = hrStats.min ? Math.min(hrStats.min, rounded) : rounded;
       hrStats.max = Math.max(hrStats.max, rounded);
+      const seg = cardio.segs[cardio.idx];
+      const segRec = ensureSegStat(cardio.idx);
+      if (segRec) {
+        segRec.samples++;
+        segRec.sum += rounded;
+        segRec.min = segRec.min ? Math.min(segRec.min, rounded) : rounded;
+        segRec.max = Math.max(segRec.max, rounded);
+        if (!segRec.startBpm) segRec.startBpm = rounded;
+        segRec.endBpm = rounded;
+      }
+      const z = classifyHr(rounded);
+      let dt = 0;
       if (hrStats.lastSampleAt > 0) {
-        const dt = Math.min(3.0, Math.max(0.5, (now - hrStats.lastSampleAt) / 1000));
+        dt = Math.min(3.0, Math.max(0.5, (now - hrStats.lastSampleAt) / 1000));
         hrStats.totalSec += dt;
-        const z = classifyHr(rounded);
         if (z.key === 'in') hrStats.inZoneSec += dt;
         else if (z.key === 'below') hrStats.belowZoneSec += dt;
-        else hrStats.aboveZoneSec += dt;
+        else if (z.key === 'high') hrStats.aboveZoneSec += dt;
+        else hrStats.tooHighSec += dt;
+      }
+      if (seg && seg.phase === 'jog') {
+        hrStats.jogBpmList.push(rounded);
+        if (dt > 0) {
+          hrStats.jogSec += dt;
+          if (z.key === 'in') hrStats.jogInZoneSec += dt;
+          else if (z.key === 'high' || z.key === 'too_high') hrStats.jogAboveSec += dt;
+        }
+      } else if (seg && seg.phase === 'walk') {
+        hrStats.walkSamples++;
+        hrStats.walkSum += rounded;
       }
       hrStats.lastSampleAt = now;
       evaluateHrVoiceAlert(rounded);
@@ -2324,6 +2607,8 @@
   }
 
   function stopCardio() {
+    if (cardio.running) flushCardioClock();
+    hrStats.lastTickAt = 0;
     cardio.running = false;
     clearInterval(cardio.intervalId);
     cardio.intervalId = null;
@@ -2359,11 +2644,14 @@
       cardio.running = true;
       const fresh = Math.abs(cardio.remaining - cardio.segs[cardio.idx].duration) < 0.05;
       if (fresh && cardio.idx === 0) resetHrStats();
+      if (!hrStats.startedAt) hrStats.startedAt = new Date().toISOString();
+      hrStats.lastTickAt = Date.now();
       hrStats.lastSampleAt = 0;
       cardio.endAt = Date.now() + cardio.remaining * 1000;
       cardio.lastSpoken = -1;
       if (fresh) announceCardioSeg(cardio.segs[cardio.idx]);
       cardio.intervalId = setInterval(() => {
+        flushCardioClock();
         const left = (cardio.endAt - Date.now()) / 1000;
         const cLeft = Math.ceil(left);
         if (cLeft <= 3 && cLeft >= 1 && cLeft !== cardio.lastSpoken) {
@@ -2378,6 +2666,7 @@
             cardio.lastSpoken = -1;
             announceCardioSeg(cardio.segs[cardio.idx]);
           } else {
+            const runData = buildRunDataObject(true);
             stopCardio();
             cardio.remaining = 0;
             playCue('done');
@@ -2389,7 +2678,8 @@
               ref: plan.id,
               title: `Zone 2 — ${plan.title}`,
               summary: hrText ? `${plan.summary} · ${hrText}` : plan.summary,
-              hrSummary: getHrSummaryObject()
+              hrSummary: getHrSummaryObject(),
+              runData
             });
           }
           updateCardioDOM();
@@ -2536,6 +2826,7 @@
     el.querySelector('#cardioPlay').addEventListener('click', toggleCardio);
     el.querySelector('#cardioPrev').addEventListener('click', () => {
       if (cardio.idx > 0) {
+        if (cardio.running) flushCardioClock();
         cardio.idx--;
         cardio.remaining = cardio.segs[cardio.idx].duration;
         if (cardio.running) { cardio.endAt = Date.now() + cardio.remaining * 1000; announceCardioSeg(cardio.segs[cardio.idx]); }
@@ -2544,6 +2835,7 @@
     });
     el.querySelector('#cardioNextBtn').addEventListener('click', () => {
       if (cardio.idx + 1 < cardio.segs.length) {
+        if (cardio.running) flushCardioClock();
         cardio.idx++;
         cardio.remaining = cardio.segs[cardio.idx].duration;
         if (cardio.running) { cardio.endAt = Date.now() + cardio.remaining * 1000; announceCardioSeg(cardio.segs[cardio.idx]); }
@@ -2569,6 +2861,7 @@
       renderCardio();
     });
     el.querySelector('#cardioLog').addEventListener('click', () => {
+      const runData = buildRunDataObject(false);
       stopCardio();
       const hrText = formatHrSummary();
       openFinishModal({
@@ -2576,7 +2869,8 @@
         ref: plan.id,
         title: `Zone 2 — ${plan.title}`,
         summary: hrText ? `${plan.summary} · ${hrText}` : plan.summary,
-        hrSummary: getHrSummaryObject()
+        hrSummary: getHrSummaryObject(),
+        runData
       });
     });
 
@@ -2892,21 +3186,46 @@
 
       <div class="section-head">
         <h3 class="section-title">Workout History</h3>
-        <span class="section-meta">${state.history.length} entries</span>
+        <div style="display:flex;align-items:center;gap:8px;">
+          ${state.history.some(h => h.type === 'cardio') ? `<button class="cue-toggle" id="copyRecentRunsBtn" style="color:var(--sky);padding:0;">📋 Copy Last 5 Runs</button>` : ''}
+          <span class="section-meta">${state.history.length} entries</span>
+        </div>
       </div>
       <div class="card">
         ${state.history.length === 0
           ? `<p class="muted">No logged sessions yet. Finish a mobility, gym, or Zone 2 session to track Green/Yellow/Red trends here.</p>`
-          : state.history.slice(0, 25).map(h => `
+          : state.history.slice(0, 25).map(h => {
+            const rd = h.runData;
+            const chips = [];
+            if (rd) {
+              if (rd.actualSec > 0) chips.push(`<span class="run-chip">${esc(fmtTime(rd.actualSec))}</span>`);
+              if (rd.distanceKm) chips.push(`<span class="run-chip">${esc(rd.distanceKm)} km${rd.avgPaceSecPerKm ? ` · ${esc(fmtPace(rd.avgPaceSecPerKm))}` : ''}</span>`);
+              if (rd.hr) {
+                if (rd.hr.jogAvg !== null) chips.push(`<span class="run-chip">Jog ${rd.hr.jogAvg}/${rd.hr.jogMax} bpm</span>`);
+                else chips.push(`<span class="run-chip">Avg ${rd.hr.avg}/${rd.hr.max} bpm</span>`);
+                chips.push(`<span class="run-chip ${rd.hr.pctIn >= 60 ? 'good' : ''}">Z2 ${rd.hr.pctIn}%</span>`);
+                if (rd.hr.cardiacDriftBpm !== null) {
+                  const sign = rd.hr.cardiacDriftBpm >= 0 ? '+' : '';
+                  chips.push(`<span class="run-chip ${rd.hr.cardiacDriftBpm >= 10 ? 'warn' : 'good'}">Drift ${sign}${rd.hr.cardiacDriftBpm}</span>`);
+                }
+                if (rd.hr.avgWalkDropBpm !== null) chips.push(`<span class="run-chip">Walk rec ${rd.hr.avgWalkDropBpm >= 0 ? '-' : '+'}${Math.abs(rd.hr.avgWalkDropBpm)}</span>`);
+                if (rd.hr.highAlerts > 0) chips.push(`<span class="run-chip warn">${rd.hr.highAlerts} high alert${rd.hr.highAlerts === 1 ? '' : 's'}</span>`);
+              }
+              if (rd.rpe) chips.push(`<span class="run-chip">RPE ${rd.rpe}/10</span>`);
+            }
+            return `
             <div class="hist-item">
-              <div>
+              <div style="min-width:0;flex:1;">
                 <div class="hist-title">${esc(h.title)}</div>
                 <div class="hist-meta">${new Date(h.dateISO).toLocaleString('en-SG', { dateStyle: 'medium', timeStyle: 'short' })} · ${esc(h.summary || '')}</div>
+                ${chips.length ? `<div class="run-chips">${chips.join('')}</div>` : ''}
                 ${h.note ? `<div class="hist-note">${esc(h.note)}</div>` : ''}
+                ${h.type === 'cardio' ? `<button class="hist-copy-btn" data-copy-run="${esc(h.id)}">📋 Copy Run Report</button>` : ''}
               </div>
               <span class="badge ${h.traffic}">${h.traffic.toUpperCase()}</span>
             </div>
-          `).join('')}
+          `;
+          }).join('')}
       </div>
 
       <div class="section-head">
@@ -2935,6 +3254,26 @@
     el.querySelectorAll('[data-gm]').forEach(btn => {
       btn.addEventListener('click', () => { state.guideMode = btn.dataset.gm; saveState(); renderGuide(); });
     });
+
+    el.querySelectorAll('[data-copy-run]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const entry = state.history.find(x => x.id === btn.dataset.copyRun);
+        if (!entry) return;
+        const ok = await copyToClipboard(formatRunReport(entry));
+        toast(ok ? 'Run report copied — paste into chat!' : 'Could not copy to clipboard');
+      });
+    });
+
+    const copyRecentBtn = el.querySelector('#copyRecentRunsBtn');
+    if (copyRecentBtn) {
+      copyRecentBtn.addEventListener('click', async () => {
+        const runs = state.history.filter(x => x.type === 'cardio').slice(0, 5);
+        if (!runs.length) return;
+        const text = runs.map(formatRunReport).join('\n\n---\n\n');
+        const ok = await copyToClipboard(text);
+        toast(ok ? `Copied ${runs.length} run report${runs.length === 1 ? '' : 's'}!` : 'Could not copy to clipboard');
+      });
+    }
 
     el.querySelector('#exportBtn').addEventListener('click', () => {
       const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
@@ -3017,6 +3356,32 @@
     selectedTraffic = 'green';
     document.getElementById('fmTitle').textContent = payload.title;
     document.getElementById('fmNotes').value = '';
+    const extraEl = document.getElementById('fmCardioExtra');
+    if (extraEl) {
+      if (payload.type === 'cardio') {
+        extraEl.classList.remove('hidden');
+        document.getElementById('fmDist').value = '';
+        document.getElementById('fmRpe').value = '';
+        const prevEl = document.getElementById('fmCardioPreview');
+        const rd = payload.runData;
+        if (rd) {
+          const bits = [`<strong>Captured:</strong> ${fmtTime(rd.actualSec)}`];
+          if (rd.hr) {
+            if (rd.hr.jogAvg !== null) bits.push(`Jog ${rd.hr.jogAvg}/${rd.hr.jogMax} bpm`);
+            else bits.push(`HR ${rd.hr.avg}/${rd.hr.max} bpm`);
+            bits.push(`Z2 ${rd.hr.pctIn}%`);
+            if (rd.hr.cardiacDriftBpm !== null) bits.push(`Drift ${rd.hr.cardiacDriftBpm >= 0 ? '+' : ''}${rd.hr.cardiacDriftBpm} bpm`);
+          } else {
+            bits.push('No BLE HR connected');
+          }
+          prevEl.innerHTML = bits.join(' · ');
+        } else {
+          prevEl.innerHTML = '<strong>Optional:</strong> Add distance from your Garmin &amp; effort (1–10) for better coaching.';
+        }
+      } else {
+        extraEl.classList.add('hidden');
+      }
+    }
     document.querySelectorAll('#fmTraffic .tp-btn').forEach(b => {
       b.classList.toggle('selected', b.dataset.level === 'green');
     });
@@ -3037,16 +3402,39 @@
 
   document.getElementById('fmSave').addEventListener('click', () => {
     if (!pendingFinish) return;
+    let summaryText = pendingFinish.summary || '';
+    let runData = pendingFinish.runData ? { ...pendingFinish.runData } : null;
+    if (pendingFinish.type === 'cardio') {
+      const distVal = parseFloat(document.getElementById('fmDist').value);
+      const rpeVal = parseInt(document.getElementById('fmRpe').value, 10);
+      const extraBits = [];
+      if (Number.isFinite(distVal) && distVal > 0) {
+        const cleanDist = Math.round(distVal * 100) / 100;
+        if (runData) {
+          runData.distanceKm = cleanDist;
+          if (runData.actualSec > 0) runData.avgPaceSecPerKm = Math.round(runData.actualSec / cleanDist);
+        }
+        extraBits.push(`${cleanDist} km`);
+      }
+      if (Number.isFinite(rpeVal) && rpeVal >= 1 && rpeVal <= 10) {
+        if (runData) runData.rpe = rpeVal;
+        extraBits.push(`RPE ${rpeVal}/10`);
+      }
+      if (extraBits.length) {
+        summaryText = summaryText ? `${summaryText} · ${extraBits.join(' · ')}` : extraBits.join(' · ');
+      }
+    }
     state.history.unshift({
       id: Date.now().toString(36),
       dateISO: new Date().toISOString(),
       type: pendingFinish.type,
       ref: pendingFinish.ref,
       title: pendingFinish.title,
-      summary: pendingFinish.summary || '',
+      summary: summaryText,
       traffic: selectedTraffic,
       note: document.getElementById('fmNotes').value.trim(),
-      ...(pendingFinish.hrSummary ? { hrSummary: pendingFinish.hrSummary } : {})
+      ...(pendingFinish.hrSummary ? { hrSummary: pendingFinish.hrSummary } : {}),
+      ...(runData ? { runData } : {})
     });
     if (pendingFinish.onSaved) pendingFinish.onSaved(selectedTraffic);
     saveState();
