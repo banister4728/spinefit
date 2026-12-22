@@ -988,7 +988,8 @@ window.SPINEFIT_DATA = {
       'You finished feeling "I could easily keep going".',
       'All 3 YES → move to the next step after 1 week instead of 2. From Week 9 onward, go 1 week at a time.'
     ],
-    holdOrBack: 'Extra stiffness or HR kept spiking → repeat the same week. Any right shin/ankle tingling → drop to a walk right away.'
+    holdOrBack: 'Extra stiffness or HR kept spiking → repeat the same week. Any right shin/ankle tingling → drop to a walk right away.',
+    missedDays: 'Missed a run? Skip it (never double up). Missed Sat Long Run? Shift it to Sun or Tue. Missed 7+ days? Repeat the same week.'
   },
 
   jogTips: [

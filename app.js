@@ -7,7 +7,7 @@
   const MK_MAP = Object.create(null);
   MK_DB.forEach(e => { MK_MAP[String(e.id)] = e; });
   const FEDB = window.FEDB_DATA || { cdnBase: '', sf: {}, mk: {} };
-  const APP_VERSION = 'v1.22.0';
+  const APP_VERSION = 'v1.23.0';
   const STORE_KEY = 'spinefit_state_v1';
   const RING_CIRCUM = 2 * Math.PI * 96; // 603.19
   function getNative() {
@@ -88,6 +88,7 @@
     mobilityMode: 'daily', // 'daily' | 'desk' | 'warmup'
     gymDay: suggestGymDay(),
     cardioPlanId: 'w1_2',
+    cardioWeekId: 'w1_2',
     customGymExercises: {
       A: [], B: [], C: []   // user-added exercises from MoveKit library
     },
@@ -133,6 +134,7 @@
             ...((parsed.settings && parsed.settings.reminders) || {})
           }
         },
+        cardioWeekId: parsed.cardioWeekId || ((parsed.cardioPlanId && parsed.cardioPlanId !== 'yellow') ? parsed.cardioPlanId : 'w1_2'),
         lastBackupAt: parsed.lastBackupAt || 0,
         expandedNotes: parsed.expandedNotes || {},
         exerciseNotes: parsed.exerciseNotes || {},
@@ -426,6 +428,11 @@
   }
 
   /* ---------------- 1. TODAY VIEW ---------------- */
+  const LONG_RUN_IDS = new Set(['w10', 'w11', 'w12', 'w13', 'w14', 'w15', 'w16']);
+  function isLongRunPlanId(id) {
+    return LONG_RUN_IDS.has(id);
+  }
+
   function getWeekStats() {
     const now = new Date();
     const dayOfWeek = (now.getDay() + 6) % 7; // Mon = 0
@@ -437,9 +444,15 @@
     const gymCount = thisWeek.filter(h => h.type === 'gym').length;
     const cardioCount = thisWeek.filter(h => h.type === 'cardio').length;
     const mobDays = new Set(thisWeek.filter(h => h.type === 'mobility').map(h => h.dateISO.slice(0, 10))).size;
+    const longRunDoneThisWeek = thisWeek.some(h =>
+      h.type === 'cardio' && (
+        isLongRunPlanId(h.ref) ||
+        (h.runData && h.runData.actualSec >= 33 * 60)
+      )
+    );
 
     const doneDates = new Set(state.history.map(h => h.dateISO.slice(0, 10)));
-    return { gymCount, cardioCount, mobDays, doneDates };
+    return { gymCount, cardioCount, mobDays, longRunDoneThisWeek, doneDates };
   }
 
   function renderToday() {
@@ -450,6 +463,46 @@
     const todayStr = todayKey();
     const todayMobDone = state.history.some(h => h.type === 'mobility' && h.dateISO.slice(0, 10) === todayStr);
     const z2 = calcZone2();
+    const weekPlan = DATA.cardioPlans.find(p => p.id === state.cardioWeekId) || DATA.cardioPlans[0];
+    const inLongRunPhase = isLongRunPlanId(weekPlan.id);
+
+    let heroLabel = todaySched.label;
+    let heroMins = todaySched.mins;
+    let heroNote = todaySched.note;
+    let heroBadge = '';
+    let heroCardioTargetId = weekPlan.id;
+
+    if (inLongRunPhase) {
+      if (dow === 2 || dow === 4) {
+        heroLabel = 'Midweek Easy Run (30m)';
+        heroMins = '40 min total (30m jog)';
+        heroNote = `Easy Zone 2 · Save ${weekPlan.label} Long Run for Sat`;
+        heroCardioTargetId = 'continuous';
+      } else if (dow === 6) {
+        if (!stats.longRunDoneThisWeek) {
+          heroLabel = `Long Run — ${weekPlan.label}`;
+          heroMins = weekPlan.summary;
+          heroNote = 'Weekly Long Zone 2 Run · Rest tomorrow (Sun)';
+          heroBadge = `<span class="badge yellow">🏆 LONG RUN</span>`;
+          heroCardioTargetId = weekPlan.id;
+        } else {
+          heroLabel = 'Optional Easy 30m / Walk';
+          heroMins = '30–40 min';
+          heroNote = 'Long Run already done this week ✓';
+          heroCardioTargetId = 'continuous';
+        }
+      }
+    } else if (dow === 6) {
+      heroLabel = `Zone 2 — ${weekPlan.label}`;
+      heroMins = weekPlan.summary;
+      heroNote = 'Optional extra run only if feeling fresh';
+      heroCardioTargetId = weekPlan.id;
+    } else if (dow === 2 || dow === 4) {
+      heroLabel = `Zone 2 — ${weekPlan.label}`;
+      heroMins = weekPlan.summary;
+      heroNote = 'Keep conversational Zone 2 pace';
+      heroCardioTargetId = weekPlan.id;
+    }
 
     const dayChips = DATA.weeklySchedule.map(s => {
       const target = new Date();
@@ -459,8 +512,21 @@
       const dKey = todayKey(target);
       const isToday = s.day === dow;
       const isDone = stats.doneDates.has(dKey);
-      const icon = s.type === 'gym' ? '🏋️' : s.type === 'cardio' ? '🏃' : '🧘';
-      return `<button class="day-chip ${isToday ? 'is-today' : ''} ${isDone ? 'done' : ''}" data-day-type="${s.type}" data-day-ref="${s.ref}">
+      let icon = s.type === 'gym' ? '🏋️' : s.type === 'cardio' ? '🏃' : '🧘';
+      let chipRef = s.ref;
+      if (s.type === 'cardio') {
+        if (inLongRunPhase) {
+          if (s.day === 6) {
+            icon = stats.longRunDoneThisWeek ? '✓' : '🏆';
+            chipRef = weekPlan.id;
+          } else {
+            chipRef = 'continuous';
+          }
+        } else {
+          chipRef = weekPlan.id;
+        }
+      }
+      return `<button class="day-chip ${isToday ? 'is-today' : ''} ${isDone ? 'done' : ''}" data-day-type="${s.type}" data-day-ref="${chipRef}">
         <div class="d-short">${s.short}</div>
         <div class="d-icon">${icon}</div>
         <div class="d-dot"></div>
@@ -470,7 +536,7 @@
     const primaryActionLabel = todaySched.type === 'gym'
       ? `Start Gym ${todaySched.ref}`
       : todaySched.type === 'cardio'
-        ? `Open Zone 2 Timer`
+        ? (inLongRunPhase && dow === 6 && !stats.longRunDoneThisWeek ? `Start Long Run` : `Open Zone 2 Timer`)
         : `Start Daily Mobility`;
 
     const lastLog = state.history[0];
@@ -502,9 +568,12 @@
     el.innerHTML = `
       ${morningHtml}
       <div class="card hero-card">
-        <div class="hero-eyebrow">${new Date().toLocaleDateString('en-SG', { weekday: 'long', day: 'numeric', month: 'short' })} · Today's Plan</div>
-        <h2 class="hero-title">${esc(todaySched.label)}</h2>
-        <p class="hero-sub">${esc(todaySched.mins)} · ${esc(todaySched.note)}</p>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
+          <div class="hero-eyebrow" style="margin:0;">${new Date().toLocaleDateString('en-SG', { weekday: 'long', day: 'numeric', month: 'short' })} · Today's Plan</div>
+          ${heroBadge}
+        </div>
+        <h2 class="hero-title">${esc(heroLabel)}</h2>
+        <p class="hero-sub">${esc(heroMins)} · ${esc(heroNote)}</p>
         <div class="btn-row">
           <button class="btn primary" id="todayPrimaryBtn">${primaryActionLabel}</button>
           <button class="btn secondary" id="todayDeskBtn">2-Min Desk Reset</button>
@@ -558,13 +627,30 @@
         </div>
         <span class="badge teal">RPE 6–7</span>
       </button>
-      <button class="action-row" data-launch="cardio:${state.cardioPlanId}">
-        <div>
-          <div class="ar-title">Zone 2 — ${esc((DATA.cardioPlans.find(p => p.id === state.cardioPlanId) || DATA.cardioPlans[0]).label)}</div>
-          <div class="ar-sub">${esc((DATA.cardioPlans.find(p => p.id === state.cardioPlanId) || DATA.cardioPlans[0]).title)} · HR ${z2.low}–${z2.high} bpm</div>
-        </div>
-        <span class="badge sky">Timer</span>
-      </button>
+      ${inLongRunPhase ? `
+        <button class="action-row" data-launch="cardio:${weekPlan.id}">
+          <div>
+            <div class="ar-title">🏆 Weekly Long Run — ${esc(weekPlan.label)}</div>
+            <div class="ar-sub">${esc(weekPlan.title)} · ${stats.longRunDoneThisWeek ? 'Done this wk ✓' : (dow === 0 ? 'Missed Sat? Shift to today' : 'Best on Sat (shift anytime)')}</div>
+          </div>
+          <span class="badge ${stats.longRunDoneThisWeek ? 'green' : 'yellow'}">${stats.longRunDoneThisWeek ? 'Done ✓' : 'Long Run'}</span>
+        </button>
+        <button class="action-row" data-launch="cardio:continuous">
+          <div>
+            <div class="ar-title">Zone 2 Midweek Easy (30 min)</div>
+            <div class="ar-sub">Week 9 · HR ${z2.low}–${z2.high} bpm · 1–2× midweek</div>
+          </div>
+          <span class="badge sky">Easy</span>
+        </button>
+      ` : `
+        <button class="action-row" data-launch="cardio:${weekPlan.id}">
+          <div>
+            <div class="ar-title">Zone 2 — ${esc(weekPlan.label)}</div>
+            <div class="ar-sub">${esc(weekPlan.title)} · HR ${z2.low}–${z2.high} bpm</div>
+          </div>
+          <span class="badge sky">Timer</span>
+        </button>
+      `}
 
       ${lastLog ? `
         <div class="section-head">
@@ -615,7 +701,8 @@
         state.gymDay = todaySched.ref;
         switchTab('gym');
       } else if (todaySched.type === 'cardio') {
-        if (todaySched.ref && todaySched.ref !== 'current') state.cardioPlanId = todaySched.ref;
+        state.cardioPlanId = heroCardioTargetId;
+        saveState();
         switchTab('cardio');
       } else {
         state.mobilityMode = 'daily';
@@ -3643,6 +3730,9 @@
     ensureCardioLoaded(state.cardioPlanId);
     const el = document.getElementById('view-cardio');
     const plan = DATA.cardioPlans.find(p => p.id === state.cardioPlanId) || DATA.cardioPlans[0];
+    const weekPlan = DATA.cardioPlans.find(p => p.id === state.cardioWeekId) || DATA.cardioPlans[0];
+    const inLongRunPhase = isLongRunPlanId(weekPlan.id);
+    const wStats = getWeekStats();
     const phase = plan.phase || 'p1';
     const phasePlans = DATA.cardioPlans.filter(p => p.phase === phase);
     const z2 = calcZone2();
@@ -3657,6 +3747,12 @@
       ${phase !== 'swap' ? `
         <div class="week-pill-grid">
           ${phasePlans.map(p => `<button class="week-pill ${p.id === plan.id ? 'active' : ''}" data-cp="${p.id}">${esc(p.shortLabel || p.label)}</button>`).join('')}
+        </div>
+      ` : ''}
+      ${inLongRunPhase ? `
+        <div class="seg-bar" style="margin-top:-4px;margin-bottom:10px;background:rgba(56,189,248,0.08);border-color:rgba(56,189,248,0.28);">
+          <button class="seg-btn ${plan.id === 'continuous' ? 'active' : ''}" data-quick-run="continuous">Midweek Easy (30m)</button>
+          <button class="seg-btn ${plan.id === weekPlan.id ? 'active' : ''}" data-quick-run="${weekPlan.id}">🏆 Long Run (${esc(weekPlan.shortLabel || weekPlan.label)})${wStats.longRunDoneThisWeek ? ' ✓' : ''}</button>
         </div>
       ` : ''}
 
@@ -3756,7 +3852,8 @@
               <ul class="cue-list" style="margin-bottom:10px;">
                 ${prog.fastTrack.map(r => `<li>${esc(r)}</li>`).join('')}
               </ul>
-              <div class="avoid-line"><strong>Pause or Back Off:</strong> ${esc(prog.holdOrBack)}</div>
+              <div class="avoid-line" style="margin-bottom:8px;"><strong>Pause or Back Off:</strong> ${esc(prog.holdOrBack)}</div>
+              ${prog.missedDays ? `<div class="hr-tip-box" style="margin-bottom:0;"><strong>Missed Days:</strong> ${esc(prog.missedDays)}</div>` : ''}
             </div>
           </details>
         </div>
@@ -3769,6 +3866,15 @@
         if (targetPhase === phase) return;
         const first = targetPhase === 'p1' ? 'w1_2' : targetPhase === 'p2' ? 'continuous' : 'yellow';
         state.cardioPlanId = first;
+        if (targetPhase !== 'swap') state.cardioWeekId = first;
+        saveState();
+        renderCardio();
+      });
+    });
+
+    el.querySelectorAll('[data-quick-run]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.cardioPlanId = btn.dataset.quickRun;
         saveState();
         renderCardio();
       });
@@ -3776,7 +3882,9 @@
 
     el.querySelectorAll('[data-cp]').forEach(btn => {
       btn.addEventListener('click', () => {
-        state.cardioPlanId = btn.dataset.cp;
+        const id = btn.dataset.cp;
+        state.cardioPlanId = id;
+        if (id !== 'yellow') state.cardioWeekId = id;
         saveState();
         renderCardio();
       });
@@ -3841,7 +3949,7 @@
       toast(e.target.checked ? 'HR Zone 2 voice alerts ON' : 'HR Zone 2 voice alerts OFF');
     });
 
-    const z2Hint = getZone2ProgressionHint(plan);
+    const z2Hint = (plan.id === state.cardioWeekId) ? getZone2ProgressionHint(plan) : null;
     if (z2Hint) {
       const cardHead = el.querySelector('.card');
       if (cardHead) {
@@ -3858,6 +3966,7 @@
         const mBtn = hintDiv.querySelector('#z2MoveUpBtn');
         if (mBtn) mBtn.addEventListener('click', () => {
           state.cardioPlanId = z2Hint.nextPlan.id;
+          state.cardioWeekId = z2Hint.nextPlan.id;
           saveState();
           toast(`Moved up to ${z2Hint.nextPlan.label}!`);
           renderCardio();
