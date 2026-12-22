@@ -21,6 +21,9 @@ import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.location.Location;
+import android.location.LocationListener;
+import android.location.LocationManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -63,6 +66,7 @@ import java.util.concurrent.Executors;
 
 public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitListener {
     private static final int REQ_BLE_PERMS = 4728;
+    private static final int REQ_GPS_PERMS = 4729;
     private static final long HR_SCAN_TIMEOUT_MS = 15000L;
     private static final long HR_RECONNECT_DELAY_MS = 2000L;
     private static final int HR_MAX_RECONNECT_ATTEMPTS = 3;
@@ -91,6 +95,11 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
     private Runnable scanTimeoutRunnable = null;
     private Runnable reconnectRunnable = null;
     private final ConcurrentHashMap<String, Boolean> seenScanDevices = new ConcurrentHashMap<>();
+
+    private LocationManager gpsManager = null;
+    private LocationListener gpsListener = null;
+    private volatile boolean gpsActive = false;
+    private Runnable pendingGpsAction = null;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -142,6 +151,7 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
     public void onDestroy() {
         doStopHrScan();
         doDisconnectHr(true);
+        doStopGps(true);
         mainHandler.removeCallbacksAndMessages(null);
         executor.shutdownNow();
         if (tts != null) {
@@ -223,6 +233,23 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
     @Override
     public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_GPS_PERMS) {
+            Runnable action = pendingGpsAction;
+            pendingGpsAction = null;
+            boolean granted = false;
+            for (int res : grantResults) {
+                if (res == PackageManager.PERMISSION_GRANTED) {
+                    granted = true;
+                    break;
+                }
+            }
+            if (!granted) {
+                emitGpsError("permission_denied", "Allow Location permission for SpineFit to track run distance via GPS.");
+                return;
+            }
+            if (action != null) mainHandler.post(action);
+            return;
+        }
         if (requestCode != REQ_BLE_PERMS) return;
         Runnable action = pendingBleAction;
         pendingBleAction = null;
@@ -668,6 +695,143 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
         }
     };
 
+    /* ---------------- Native GPS Distance Tracking ---------------- */
+
+    private void emitGpsEvent(JSONObject obj) {
+        if (obj == null) return;
+        final String payload = obj.toString();
+        runOnUiThread(() -> {
+            try {
+                WebView webView = getBridge() != null ? getBridge().getWebView() : null;
+                if (webView == null) return;
+                webView.evaluateJavascript("window.__sfGpsEvent && window.__sfGpsEvent(" + payload + ");", null);
+            } catch (Exception ignored) {}
+        });
+    }
+
+    private void emitGpsError(String code, String message) {
+        try {
+            JSONObject obj = new JSONObject();
+            obj.put("type", "error");
+            obj.put("code", code != null ? code : "error");
+            obj.put("message", message != null ? message : "GPS error.");
+            emitGpsEvent(obj);
+        } catch (Exception ignored) {}
+    }
+
+    private boolean hasGpsPermission() {
+        return ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                || ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void ensureGpsReady(Runnable action) {
+        LocationManager lm = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
+        if (lm == null) {
+            emitGpsError("unsupported", "Location service is not available on this device.");
+            return;
+        }
+        if (!hasGpsPermission()) {
+            pendingGpsAction = action;
+            final String[] perms = new String[]{
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+            };
+            runOnUiThread(() -> ActivityCompat.requestPermissions(this, perms, REQ_GPS_PERMS));
+            return;
+        }
+        mainHandler.post(action);
+    }
+
+    @SuppressLint("MissingPermission")
+    private void doStartGps() {
+        doStopGps(true);
+        LocationManager lm = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
+        if (lm == null) {
+            emitGpsError("unsupported", "Location service unavailable.");
+            return;
+        }
+        if (!hasGpsPermission()) {
+            emitGpsError("permission_denied", "Allow Location permission for SpineFit to track run distance.");
+            return;
+        }
+        boolean gpsEnabled = false;
+        boolean netEnabled = false;
+        try { gpsEnabled = lm.isProviderEnabled(LocationManager.GPS_PROVIDER); } catch (Exception ignored) {}
+        try { netEnabled = lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER); } catch (Exception ignored) {}
+        if (!gpsEnabled && !netEnabled) {
+            emitGpsError("gps_off", "Location / GPS is turned off. Enable Location in Android settings.");
+            return;
+        }
+        gpsManager = lm;
+        gpsListener = new LocationListener() {
+            @Override
+            public void onLocationChanged(@NonNull Location loc) {
+                try {
+                    JSONObject obj = new JSONObject();
+                    obj.put("type", "fix");
+                    obj.put("lat", loc.getLatitude());
+                    obj.put("lon", loc.getLongitude());
+                    obj.put("acc", loc.hasAccuracy() ? loc.getAccuracy() : 999f);
+                    obj.put("hasSpeed", loc.hasSpeed());
+                    obj.put("speed", loc.hasSpeed() ? loc.getSpeed() : 0f);
+                    obj.put("hasAlt", loc.hasAltitude());
+                    obj.put("alt", loc.hasAltitude() ? loc.getAltitude() : 0.0);
+                    obj.put("ts", loc.getTime() > 0 ? loc.getTime() : System.currentTimeMillis());
+                    emitGpsEvent(obj);
+                } catch (Exception ignored) {}
+            }
+
+            @SuppressWarnings("deprecation")
+            @Override
+            public void onStatusChanged(String provider, int status, Bundle extras) {}
+
+            @Override
+            public void onProviderEnabled(@NonNull String provider) {}
+
+            @Override
+            public void onProviderDisabled(@NonNull String provider) {
+                if (LocationManager.GPS_PROVIDER.equals(provider)) {
+                    emitGpsError("gps_off", "GPS was turned off.");
+                }
+            }
+        };
+
+        try {
+            String provider = gpsEnabled ? LocationManager.GPS_PROVIDER : LocationManager.NETWORK_PROVIDER;
+            lm.requestLocationUpdates(provider, 1000L, 1.0f, gpsListener, Looper.getMainLooper());
+            gpsActive = true;
+            JSONObject started = new JSONObject();
+            started.put("type", "started");
+            started.put("provider", provider);
+            emitGpsEvent(started);
+        } catch (Exception e) {
+            gpsActive = false;
+            gpsListener = null;
+            emitGpsError("gps_error", "Could not start GPS: " + e.getMessage());
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private void doStopGps(boolean silent) {
+        boolean wasActive = gpsActive;
+        gpsActive = false;
+        LocationListener listener = gpsListener;
+        gpsListener = null;
+        LocationManager lm = gpsManager;
+        if (listener != null && lm != null) {
+            try {
+                lm.removeUpdates(listener);
+            } catch (Exception ignored) {}
+        }
+        if (!silent && wasActive) {
+            try {
+                JSONObject stopped = new JSONObject();
+                stopped.put("type", "stopped");
+                emitGpsEvent(stopped);
+            } catch (Exception ignored) {}
+        }
+    }
+
     private Vibrator getDeviceVibrator() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             VibratorManager vm = (VibratorManager) getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
@@ -902,6 +1066,22 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
         @JavascriptInterface
         public void disconnectHr() {
             mainHandler.post(() -> doDisconnectHr(false));
+        }
+
+        @JavascriptInterface
+        public boolean hasGpsSupport() {
+            return getPackageManager().hasSystemFeature(PackageManager.FEATURE_LOCATION_GPS)
+                    || getPackageManager().hasSystemFeature(PackageManager.FEATURE_LOCATION);
+        }
+
+        @JavascriptInterface
+        public void startGps() {
+            ensureGpsReady(() -> doStartGps());
+        }
+
+        @JavascriptInterface
+        public void stopGps() {
+            mainHandler.post(() -> doStopGps(false));
         }
     }
 }

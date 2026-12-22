@@ -7,7 +7,7 @@
   const MK_MAP = Object.create(null);
   MK_DB.forEach(e => { MK_MAP[String(e.id)] = e; });
   const FEDB = window.FEDB_DATA || { cdnBase: '', sf: {}, mk: {} };
-  const APP_VERSION = 'v1.20.0';
+  const APP_VERSION = 'v1.21.0';
   const STORE_KEY = 'spinefit_state_v1';
   const RING_CIRCUM = 2 * Math.PI * 96; // 603.19
   function getNative() {
@@ -69,6 +69,7 @@
       sound: true,
       wakeLock: true,
       hrVoiceAlerts: true,
+      gpsTracking: true,
       lastHrDevice: null,
       restingHR: DATA.profile.defaultRestingHR,
       age: DATA.profile.defaultAge
@@ -1767,6 +1768,18 @@
     lastSegSwitchAt: 0
   };
 
+  const gps = {
+    status: 'off', // 'off' | 'searching' | 'locked' | 'error'
+    accuracy: null,
+    currentPaceSec: null,
+    error: '',
+    lastValidFix: null,
+    glitchCount: 0,
+    lastAlt: null,
+    recentPoints: [], // [{ ts, dM }] for 15s rolling pace
+    webWatchId: null
+  };
+
   const hrStats = {
     startedAt: '',
     activeSec: 0,
@@ -1787,6 +1800,21 @@
     jogAboveSec: 0,
     walkSamples: 0,
     walkSum: 0,
+    // GPS fine-grained telemetry (zero raw lat/lon stored)
+    distM: 0,
+    jogDistM: 0,
+    walkDistM: 0,
+    elevGainM: 0,
+    jogMoveSamples: [], // [{ distM, sec, hr }] for aerobic decoupling
+    kmSplits: [],
+    curKmStartSec: 0,
+    curKmStartDistM: 0,
+    curKmHrSum: 0,
+    curKmHrCount: 0,
+    curKmHrMax: 0,
+    curKmInZ2Count: 0,
+    curKmElevGainM: 0,
+    minBuckets: {}, // minuteIdx -> { ph, distM, hrSum, hrCount, hrMax }
     segStats: {},
     lastSampleAt: 0
   };
@@ -1811,12 +1839,316 @@
     hrStats.jogAboveSec = 0;
     hrStats.walkSamples = 0;
     hrStats.walkSum = 0;
+    hrStats.distM = 0;
+    hrStats.jogDistM = 0;
+    hrStats.walkDistM = 0;
+    hrStats.elevGainM = 0;
+    hrStats.jogMoveSamples = [];
+    hrStats.kmSplits = [];
+    hrStats.curKmStartSec = 0;
+    hrStats.curKmStartDistM = 0;
+    hrStats.curKmHrSum = 0;
+    hrStats.curKmHrCount = 0;
+    hrStats.curKmHrMax = 0;
+    hrStats.curKmInZ2Count = 0;
+    hrStats.curKmElevGainM = 0;
+    hrStats.minBuckets = {};
     hrStats.segStats = {};
     hrStats.lastSampleAt = 0;
     hr.highSinceAt = 0;
     hr.inZoneSinceAt = 0;
     hr.lastAlertAt = 0;
     hr.alertedHigh = false;
+    gps.lastValidFix = null;
+    gps.glitchCount = 0;
+    gps.lastAlt = null;
+    gps.currentPaceSec = null;
+    gps.recentPoints = [];
+  }
+
+  function ensureMinBucket(minIdx, phase) {
+    if (!hrStats.minBuckets[minIdx]) {
+      const ph = phase === 'jog' ? 'J' : phase === 'walk' ? 'W' : phase === 'cooldown' ? 'C' : 'U';
+      hrStats.minBuckets[minIdx] = { ph, distM: 0, hrSum: 0, hrCount: 0, hrMax: 0 };
+    }
+    return hrStats.minBuckets[minIdx];
+  }
+
+  function haversineM(lat1, lon1, lat2, lon2) {
+    const R = 6371000;
+    const toRad = Math.PI / 180;
+    const dLat = (lat2 - lat1) * toRad;
+    const dLon = (lon2 - lon1) * toRad;
+    const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * toRad) * Math.cos(lat2 * toRad) * Math.sin(dLon / 2) ** 2;
+    return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }
+
+  function startGpsTracking() {
+    if (gps.status === 'searching' || gps.status === 'locked') return;
+    gps.error = '';
+    gps.lastValidFix = null;
+    gps.glitchCount = 0;
+    gps.lastAlt = null;
+    gps.recentPoints = [];
+    gps.status = 'searching';
+    updateCardioGpsDOM();
+    const n = getNative();
+    if (n && typeof n.startGps === 'function') {
+      n.startGps();
+      return;
+    }
+    if ('geolocation' in navigator) {
+      try {
+        gps.webWatchId = navigator.geolocation.watchPosition(
+          (pos) => {
+            const c = pos.coords;
+            onGpsFix({
+              lat: c.latitude,
+              lon: c.longitude,
+              acc: Number.isFinite(c.accuracy) ? c.accuracy : 999,
+              hasSpeed: Number.isFinite(c.speed) && c.speed >= 0,
+              speed: Number.isFinite(c.speed) && c.speed >= 0 ? c.speed : 0,
+              hasAlt: Number.isFinite(c.altitude),
+              alt: Number.isFinite(c.altitude) ? c.altitude : 0,
+              ts: pos.timestamp || Date.now()
+            });
+          },
+          (err) => {
+            gps.status = 'error';
+            gps.error = err.code === 1 ? 'Location permission denied.' : 'GPS signal unavailable.';
+            updateCardioGpsDOM();
+          },
+          { enableHighAccuracy: true, maximumAge: 1000, timeout: 15000 }
+        );
+      } catch {
+        gps.status = 'error';
+        gps.error = 'Could not start GPS.';
+        updateCardioGpsDOM();
+      }
+      return;
+    }
+    gps.status = 'error';
+    gps.error = 'GPS not supported on this device.';
+    updateCardioGpsDOM();
+  }
+
+  function stopGpsTracking() {
+    const n = getNative();
+    if (n && typeof n.stopGps === 'function') {
+      try { n.stopGps(); } catch {}
+    }
+    if (gps.webWatchId !== null && 'geolocation' in navigator) {
+      try { navigator.geolocation.clearWatch(gps.webWatchId); } catch {}
+      gps.webWatchId = null;
+    }
+    gps.status = 'off';
+    gps.accuracy = null;
+    gps.currentPaceSec = null;
+    gps.lastValidFix = null;
+    gps.glitchCount = 0;
+    gps.lastAlt = null;
+    gps.recentPoints = [];
+    updateCardioGpsDOM();
+  }
+
+  function onGpsFix(fix) {
+    if (!fix || !Number.isFinite(fix.lat) || !Number.isFinite(fix.lon)) return;
+    const acc = Number.isFinite(fix.acc) ? fix.acc : 999;
+    gps.accuracy = Math.round(acc);
+    gps.error = '';
+
+    // Reject inaccurate points (> 25m) so indoor/urban bounce doesn't inflate distance
+    if (acc > 25) {
+      if (gps.status !== 'locked') gps.status = 'searching';
+      updateCardioGpsDOM();
+      return;
+    }
+    gps.status = 'locked';
+
+    if (!cardio.running) {
+      gps.lastValidFix = null;
+      updateCardioGpsDOM();
+      return;
+    }
+
+    const ts = fix.ts || Date.now();
+    if (!gps.lastValidFix) {
+      gps.lastValidFix = { lat: fix.lat, lon: fix.lon, ts };
+      if (fix.hasAlt && acc <= 15) gps.lastAlt = fix.alt;
+      updateCardioGpsDOM();
+      return;
+    }
+
+    const dM = haversineM(gps.lastValidFix.lat, gps.lastValidFix.lon, fix.lat, fix.lon);
+    const dtSec = Math.max(0.2, (ts - gps.lastValidFix.ts) / 1000);
+    const impliedSpeed = dM / dtSec;
+
+    // Reject impossible GPS teleport spikes (> 7.5 m/s = 27 km/h)
+    if (impliedSpeed > 7.5) {
+      gps.glitchCount++;
+      if (gps.glitchCount >= 3) {
+        gps.lastValidFix = { lat: fix.lat, lon: fix.lon, ts };
+        gps.glitchCount = 0;
+      }
+      updateCardioGpsDOM();
+      return;
+    }
+    gps.glitchCount = 0;
+
+    // Anti-drift threshold when stationary
+    const minStep = (fix.hasSpeed && fix.speed >= 0.6) ? 2.0 : Math.max(3.0, acc * 0.45);
+    if (dM >= minStep) {
+      gps.lastValidFix = { lat: fix.lat, lon: fix.lon, ts };
+      hrStats.distM += dM;
+
+      const seg = cardio.segs[cardio.idx];
+      const segRec = ensureSegStat(cardio.idx);
+      if (segRec) segRec.distM += dM;
+
+      if (seg && seg.phase === 'jog') {
+        hrStats.jogDistM += dM;
+        hrStats.jogMoveSamples.push({
+          distM: dM,
+          sec: Math.min(dtSec, 5),
+          hr: (hr.bpm && !hr.stale) ? hr.bpm : null
+        });
+      } else if (seg && seg.phase === 'walk') {
+        hrStats.walkDistM += dM;
+      }
+
+      // Minute bucket distance
+      const mIdx = Math.floor(hrStats.activeSec / 60);
+      const bucket = ensureMinBucket(mIdx, seg ? seg.phase : 'jog');
+      bucket.distM += dM;
+
+      // Smoothed elevation gain (3m hysteresis)
+      if (fix.hasAlt && acc <= 15) {
+        if (gps.lastAlt === null) {
+          gps.lastAlt = fix.alt;
+        } else {
+          const dAlt = fix.alt - gps.lastAlt;
+          if (dAlt >= 3.0 && dAlt <= 25.0) {
+            hrStats.elevGainM += dAlt;
+            hrStats.curKmElevGainM += dAlt;
+            gps.lastAlt = fix.alt;
+          } else if (dAlt <= -3.0) {
+            gps.lastAlt = fix.alt;
+          }
+        }
+      }
+
+      // Per-kilometer split capture
+      const kmDist = hrStats.distM - hrStats.curKmStartDistM;
+      if (kmDist >= 1000) {
+        const splitSec = Math.max(1, Math.round(hrStats.activeSec - hrStats.curKmStartSec));
+        hrStats.kmSplits.push({
+          km: hrStats.kmSplits.length + 1,
+          distM: Math.round(kmDist),
+          sec: splitSec,
+          paceSecPerKm: Math.round((splitSec * 1000) / kmDist),
+          avgHr: hrStats.curKmHrCount ? Math.round(hrStats.curKmHrSum / hrStats.curKmHrCount) : null,
+          maxHr: hrStats.curKmHrCount ? hrStats.curKmHrMax : null,
+          pctInZ2: hrStats.curKmHrCount ? Math.round((hrStats.curKmInZ2Count / hrStats.curKmHrCount) * 100) : null,
+          elevGainM: Math.round(hrStats.curKmElevGainM)
+        });
+        hrStats.curKmStartDistM = hrStats.distM;
+        hrStats.curKmStartSec = hrStats.activeSec;
+        hrStats.curKmHrSum = 0;
+        hrStats.curKmHrCount = 0;
+        hrStats.curKmHrMax = 0;
+        hrStats.curKmInZ2Count = 0;
+        hrStats.curKmElevGainM = 0;
+      }
+
+      // Rolling 15s pace
+      gps.recentPoints.push({ ts, dM });
+      const cutoff = ts - 15000;
+      while (gps.recentPoints.length > 1 && gps.recentPoints[0].ts < cutoff) {
+        gps.recentPoints.shift();
+      }
+      const winDist = gps.recentPoints.reduce((a, p) => a + p.dM, 0);
+      const winSec = gps.recentPoints.length >= 2 ? (ts - gps.recentPoints[0].ts) / 1000 : dtSec;
+      if (winDist >= 15 && winSec >= 4) {
+        const pace = Math.round((winSec * 1000) / winDist);
+        gps.currentPaceSec = (pace >= 180 && pace <= 1500) ? pace : null;
+      } else if (fix.hasSpeed && fix.speed >= 0.7) {
+        const pace = Math.round(1000 / fix.speed);
+        gps.currentPaceSec = (pace >= 180 && pace <= 1500) ? pace : null;
+      }
+    } else if (fix.hasSpeed && fix.speed < 0.4) {
+      gps.currentPaceSec = null;
+    }
+
+    updateCardioGpsDOM();
+  }
+
+  window.__sfGpsEvent = (ev) => {
+    if (!ev || !ev.type) return;
+    if (ev.type === 'started') {
+      gps.status = 'searching';
+      gps.error = '';
+      updateCardioGpsDOM();
+    } else if (ev.type === 'stopped') {
+      gps.status = 'off';
+      gps.accuracy = null;
+      updateCardioGpsDOM();
+    } else if (ev.type === 'fix') {
+      onGpsFix(ev);
+    } else if (ev.type === 'error') {
+      gps.status = 'error';
+      gps.error = ev.message || 'GPS unavailable.';
+      toast(gps.error);
+      updateCardioGpsDOM();
+    }
+  };
+
+  function updateCardioGpsDOM() {
+    if (state.activeTab !== 'cardio') return;
+    const bar = document.getElementById('cardioGpsBar');
+    if (!bar) return;
+
+    const distKm = (hrStats.distM / 1000).toFixed(2);
+    const avgPace = (hrStats.distM >= 80 && hrStats.activeSec >= 10)
+      ? fmtPace((hrStats.activeSec * 1000) / hrStats.distM)
+      : '';
+    const livePace = gps.currentPaceSec ? fmtPace(gps.currentPaceSec) : avgPace;
+
+    bar.className = `gps-live-bar ${gps.status === 'locked' ? 'locked' : ''}`;
+
+    if (gps.status === 'locked') {
+      bar.innerHTML = `
+        <div class="gps-metrics">
+          <span class="gps-dist">${distKm} <span class="small muted">km</span></span>
+          <span class="gps-pace">${livePace || '--:--/km'}</span>
+          ${hrStats.elevGainM >= 5 ? `<span class="small muted">↗ ${Math.round(hrStats.elevGainM)}m</span>` : ''}
+        </div>
+        <div style="display:flex;align-items:center;gap:6px;">
+          <span class="badge teal">🛰️ ±${gps.accuracy}m</span>
+          <button class="btn ghost sm" id="gpsToggleBtn" style="padding:4px 8px;min-height:28px;font-size:11px;">Off</button>
+        </div>
+      `;
+    } else if (gps.status === 'searching') {
+      bar.innerHTML = `
+        <div class="small" style="color:var(--sky);font-weight:700;">🛰️ Locking GPS${gps.accuracy ? ` (±${gps.accuracy}m)` : '...'} · ${distKm} km</div>
+        <button class="btn ghost sm" id="gpsToggleBtn" style="padding:4px 8px;min-height:28px;font-size:11px;">Stop</button>
+      `;
+    } else {
+      bar.innerHTML = `
+        <div style="min-width:0;">
+          <div style="font-size:12.5px;font-weight:700;">🛰️ GPS Distance ${hrStats.distM >= 10 ? `· ${distKm} km` : ''}</div>
+          <div class="small muted">${gps.error ? esc(gps.error) : (state.settings.gpsTracking ? 'Auto-starts on Start (or pre-lock now)' : 'Auto GPS is off')}</div>
+        </div>
+        <button class="btn secondary sm" id="gpsToggleBtn" style="min-height:30px;">Lock GPS</button>
+      `;
+    }
+
+    const tBtn = bar.querySelector('#gpsToggleBtn');
+    if (tBtn) {
+      tBtn.addEventListener('click', () => {
+        if (gps.status === 'locked' || gps.status === 'searching') stopGpsTracking();
+        else startGpsTracking();
+      });
+    }
   }
 
   function ensureSegStat(idx) {
@@ -1829,6 +2161,7 @@
         label: seg.label,
         plannedSec: seg.duration,
         elapsedSec: 0,
+        distM: 0,
         samples: 0,
         sum: 0,
         min: 0,
@@ -1954,22 +2287,95 @@
     }
 
     const intervals = segList
-      .filter(s => s.elapsedSec >= 5 || s.samples > 0)
-      .map(s => ({
-        phase: s.phase,
-        label: s.label,
-        sec: Math.round(s.elapsedSec),
-        avg: s.samples ? Math.round(s.sum / s.samples) : null,
-        max: s.samples ? s.max : null,
-        end: s.samples ? s.endBpm : null
-      }));
+      .filter(s => s.elapsedSec >= 5 || s.samples > 0 || s.distM >= 10)
+      .map(s => {
+        const dM = Math.round(s.distM || 0);
+        const sec = Math.round(s.elapsedSec);
+        return {
+          phase: s.phase,
+          label: s.label,
+          sec,
+          distM: dM > 0 ? dM : null,
+          pace: (dM >= 25 && sec >= 5) ? Math.round((sec * 1000) / dM) : null,
+          avg: s.samples ? Math.round(s.sum / s.samples) : null,
+          max: s.samples ? s.max : null,
+          end: s.samples ? s.endBpm : null
+        };
+      });
+
+    // GPS distance, jog pace, aerobic decoupling & per-km splits
+    const distKm = hrStats.distM >= 50 ? Math.round((hrStats.distM / 1000) * 100) / 100 : null;
+    const avgPaceSecPerKm = (distKm && actualSec > 0) ? Math.round(actualSec / distKm) : null;
+    const jogDistanceKm = hrStats.jogDistM >= 50 ? Math.round((hrStats.jogDistM / 1000) * 100) / 100 : null;
+    const jogTotalSec = segList.filter(s => s.phase === 'jog').reduce((a, s) => a + s.elapsedSec, 0);
+    const jogPaceSecPerKm = (hrStats.jogDistM >= 50 && jogTotalSec >= 10)
+      ? Math.round((jogTotalSec * 1000) / hrStats.jogDistM)
+      : null;
+    const walkDistanceKm = hrStats.walkDistM >= 50 ? Math.round((hrStats.walkDistM / 1000) * 100) / 100 : null;
+    const elevGainM = hrStats.elevGainM >= 3 ? Math.round(hrStats.elevGainM) : 0;
+
+    // Aerobic Decoupling (1st-half vs 2nd-half Pace:HR efficiency during jogs)
+    let decouplingPct = null;
+    const validMoves = hrStats.jogMoveSamples.filter(m => m.hr > 0 && m.sec > 0 && m.distM > 0);
+    if (validMoves.length >= 12) {
+      const mid = Math.floor(validMoves.length / 2);
+      let d1 = 0, t1 = 0, h1 = 0, d2 = 0, t2 = 0, h2 = 0;
+      for (let i = 0; i < mid; i++) { d1 += validMoves[i].distM; t1 += validMoves[i].sec; h1 += validMoves[i].hr; }
+      for (let i = mid; i < validMoves.length; i++) { d2 += validMoves[i].distM; t2 += validMoves[i].sec; h2 += validMoves[i].hr; }
+      const sp1 = t1 > 0 ? d1 / t1 : 0;
+      const sp2 = t2 > 0 ? d2 / t2 : 0;
+      const hr1 = h1 / mid;
+      const hr2 = h2 / (validMoves.length - mid);
+      const eff1 = hr1 > 0 ? sp1 / hr1 : 0;
+      const eff2 = hr2 > 0 ? sp2 / hr2 : 0;
+      if (eff1 > 0 && eff2 > 0) {
+        decouplingPct = Math.round(((eff1 - eff2) / eff1) * 1000) / 10;
+      }
+    }
+
+    const kmSplits = hrStats.kmSplits.slice();
+    const remDist = hrStats.distM - hrStats.curKmStartDistM;
+    const remSec = Math.round(hrStats.activeSec - hrStats.curKmStartSec);
+    if (remDist >= 200 && remSec >= 10) {
+      kmSplits.push({
+        km: kmSplits.length + 1,
+        partial: true,
+        distM: Math.round(remDist),
+        sec: remSec,
+        paceSecPerKm: Math.round((remSec * 1000) / remDist),
+        avgHr: hrStats.curKmHrCount ? Math.round(hrStats.curKmHrSum / hrStats.curKmHrCount) : null,
+        maxHr: hrStats.curKmHrCount ? hrStats.curKmHrMax : null,
+        pctInZ2: hrStats.curKmHrCount ? Math.round((hrStats.curKmInZ2Count / hrStats.curKmHrCount) * 100) : null,
+        elevGainM: Math.round(hrStats.curKmElevGainM)
+      });
+    }
+
+    const timeline = Object.keys(hrStats.minBuckets)
+      .map(Number)
+      .sort((a, b) => a - b)
+      .map(m => {
+        const b = hrStats.minBuckets[m];
+        return {
+          m: m + 1,
+          ph: b.ph,
+          d: Math.round(b.distM),
+          hr: b.hrCount ? Math.round(b.hrSum / b.hrCount) : null,
+          max: b.hrCount ? b.hrMax : null
+        };
+      });
 
     return {
       actualSec,
       plannedSec,
       completedFull: !!completedFull,
-      distanceKm: null,
-      avgPaceSecPerKm: null,
+      distanceKm: distKm,
+      gpsDistanceKm: distKm,
+      avgPaceSecPerKm,
+      jogDistanceKm,
+      jogPaceSecPerKm,
+      walkDistanceKm,
+      elevGainM,
+      decouplingPct,
       rpe: null,
       targetZ2: {
         low: z2.low,
@@ -1978,7 +2384,9 @@
         age: Number(state.settings.age) || 48
       },
       hr: hrBlock,
-      intervals
+      kmSplits,
+      intervals,
+      timeline
     };
   }
 
@@ -2002,8 +2410,19 @@
         const pace = rd.avgPaceSecPerKm ? ` (${fmtPace(rd.avgPaceSecPerKm)})` : '';
         durBits.push(`Distance: ${rd.distanceKm} km${pace}`);
       }
+      if (rd.elevGainM >= 5) durBits.push(`Elev Gain: +${rd.elevGainM}m`);
       if (rd.rpe) durBits.push(`Effort: ${rd.rpe}/10`);
       lines.push(durBits.join(' | '));
+      if (rd.jogDistanceKm || rd.walkDistanceKm || rd.decouplingPct !== null) {
+        const splitBits = [];
+        if (rd.jogDistanceKm) splitBits.push(`Jog: ${rd.jogDistanceKm} km${rd.jogPaceSecPerKm ? ` @ ${fmtPace(rd.jogPaceSecPerKm)}` : ''}`);
+        if (rd.walkDistanceKm) splitBits.push(`Walk: ${rd.walkDistanceKm} km`);
+        if (rd.decouplingPct !== null && rd.decouplingPct !== undefined) {
+          const sign = rd.decouplingPct >= 0 ? '+' : '';
+          splitBits.push(`Aerobic Decoupling: ${sign}${rd.decouplingPct}%`);
+        }
+        if (splitBits.length) lines.push(splitBits.join(' | '));
+      }
     } else if (h.summary) {
       lines.push(`Summary: ${h.summary}`);
     }
@@ -2034,12 +2453,26 @@
     } else if (h.hrSummary) {
       lines.push(`Overall HR: Avg ${h.hrSummary.avg} · Min ${h.hrSummary.min} · Max ${h.hrSummary.max} bpm · ${h.hrSummary.pctInZone}% in Z2`);
     }
+    if (rd && Array.isArray(rd.kmSplits) && rd.kmSplits.length) {
+      lines.push('Km Splits:');
+      rd.kmSplits.forEach(sp => {
+        const lbl = sp.partial ? `Km ${sp.km} (${sp.distM}m)` : `Km ${sp.km}`;
+        const hrPart = sp.avgHr !== null ? ` · HR ${sp.avgHr}/${sp.maxHr} (Z2 ${sp.pctInZ2}%)` : '';
+        const elPart = sp.elevGainM >= 3 ? ` · +${sp.elevGainM}m` : '';
+        lines.push(`- ${lbl}: ${fmtPace(sp.paceSecPerKm)} (${fmtTime(sp.sec)})${hrPart}${elPart}`);
+      });
+    }
     if (rd && Array.isArray(rd.intervals) && rd.intervals.length) {
       lines.push('Intervals:');
       rd.intervals.forEach(iv => {
+        const distPart = iv.distM ? `, ${iv.distM}m${iv.pace ? ` @ ${fmtPace(iv.pace)}` : ''}` : '';
         const hrPart = iv.avg !== null ? `avg ${iv.avg} (max ${iv.max}${iv.end ? `, end ${iv.end}` : ''})` : 'no HR';
-        lines.push(`- ${iv.label} (${fmtTime(iv.sec)}): ${hrPart}`);
+        lines.push(`- ${iv.label} (${fmtTime(iv.sec)}${distPart}): ${hrPart}`);
       });
+    }
+    if (rd && Array.isArray(rd.timeline) && rd.timeline.length >= 3) {
+      const trend = rd.timeline.map(t => `${t.m}m(${t.ph}):${t.d}m/${t.hr ?? '-'}bpm`).join(' ');
+      lines.push(`1-Min Trend: ${trend}`);
     }
     return lines.join('\n');
   }
@@ -2181,6 +2614,17 @@
         hrStats.walkSamples++;
         hrStats.walkSum += rounded;
       }
+      // Update current-km split HR & 1-minute bucket HR
+      hrStats.curKmHrSum += rounded;
+      hrStats.curKmHrCount++;
+      if (rounded > hrStats.curKmHrMax) hrStats.curKmHrMax = rounded;
+      if (z.key === 'in') hrStats.curKmInZ2Count++;
+      const mIdx = Math.floor(hrStats.activeSec / 60);
+      const bucket = ensureMinBucket(mIdx, seg ? seg.phase : 'jog');
+      bucket.hrSum += rounded;
+      bucket.hrCount++;
+      if (rounded > bucket.hrMax) bucket.hrMax = rounded;
+
       hrStats.lastSampleAt = now;
       evaluateHrVoiceAlert(rounded);
     } else {
@@ -2609,6 +3053,7 @@
   function stopCardio() {
     if (cardio.running) flushCardioClock();
     hrStats.lastTickAt = 0;
+    gps.lastValidFix = null;
     cardio.running = false;
     clearInterval(cardio.intervalId);
     cardio.intervalId = null;
@@ -2645,6 +3090,9 @@
       const fresh = Math.abs(cardio.remaining - cardio.segs[cardio.idx].duration) < 0.05;
       if (fresh && cardio.idx === 0) resetHrStats();
       if (!hrStats.startedAt) hrStats.startedAt = new Date().toISOString();
+      if (state.settings.gpsTracking && (gps.status === 'off' || gps.status === 'error')) {
+        startGpsTracking();
+      }
       hrStats.lastTickAt = Date.now();
       hrStats.lastSampleAt = 0;
       cardio.endAt = Date.now() + cardio.remaining * 1000;
@@ -2668,6 +3116,7 @@
           } else {
             const runData = buildRunDataObject(true);
             stopCardio();
+            stopGpsTracking();
             cardio.remaining = 0;
             playCue('done');
             const plan = DATA.cardioPlans.find(p => p.id === cardio.planId);
@@ -2729,6 +3178,8 @@
 
         <div class="hr-live-bar" id="cardioHrBar"></div>
 
+        <div class="gps-live-bar" id="cardioGpsBar"></div>
+
         <div class="ring-wrap">
           <svg viewBox="0 0 220 220" class="timer-ring">
             <circle cx="110" cy="110" r="96" class="ring-bg"/>
@@ -2775,6 +3226,10 @@
         <label style="display:flex;align-items:center;gap:8px;margin-top:10px;font-size:12.5px;color:var(--text-soft);cursor:pointer;">
           <input type="checkbox" id="hrVoiceAlertsChk" ${state.settings.hrVoiceAlerts ? 'checked' : ''} />
           Voice alerts when heart rate stays above Zone 2 (12s hold, 45s cooldown)
+        </label>
+        <label style="display:flex;align-items:center;gap:8px;margin-top:8px;font-size:12.5px;color:var(--text-soft);cursor:pointer;">
+          <input type="checkbox" id="gpsTrackChk" ${state.settings.gpsTracking ? 'checked' : ''} />
+          Auto GPS distance, pace &amp; km splits (no route coordinates saved)
         </label>
       </div>
 
@@ -2844,11 +3299,13 @@
     });
     el.querySelector('#cardioReset').addEventListener('click', () => {
       stopCardio();
+      stopGpsTracking();
       cardio.idx = 0;
       cardio.remaining = cardio.segs[0].duration;
       resetHrStats();
       updateCardioDOM();
       updateCardioHrDOM();
+      updateCardioGpsDOM();
       toast('Timer reset');
     });
     el.querySelector('#cardioTingling').addEventListener('click', () => {
@@ -2863,6 +3320,7 @@
     el.querySelector('#cardioLog').addEventListener('click', () => {
       const runData = buildRunDataObject(false);
       stopCardio();
+      stopGpsTracking();
       const hrText = formatHrSummary();
       openFinishModal({
         type: 'cardio',
@@ -2880,6 +3338,14 @@
       toast(e.target.checked ? 'HR Zone 2 voice alerts ON' : 'HR Zone 2 voice alerts OFF');
     });
 
+    el.querySelector('#gpsTrackChk').addEventListener('change', (e) => {
+      state.settings.gpsTracking = e.target.checked;
+      saveState();
+      if (!e.target.checked) stopGpsTracking();
+      updateCardioGpsDOM();
+      toast(e.target.checked ? 'Auto GPS tracking ON' : 'Auto GPS tracking OFF');
+    });
+
     el.querySelector('#rhrInput').addEventListener('change', (e) => {
       state.settings.restingHR = Number(e.target.value) || 0;
       saveState();
@@ -2893,6 +3359,7 @@
 
     updateCardioDOM();
     updateCardioHrDOM();
+    updateCardioGpsDOM();
   }
 
   function updateCardioDOM() {
@@ -3200,6 +3667,7 @@
             if (rd) {
               if (rd.actualSec > 0) chips.push(`<span class="run-chip">${esc(fmtTime(rd.actualSec))}</span>`);
               if (rd.distanceKm) chips.push(`<span class="run-chip">${esc(rd.distanceKm)} km${rd.avgPaceSecPerKm ? ` · ${esc(fmtPace(rd.avgPaceSecPerKm))}` : ''}</span>`);
+              if (rd.jogPaceSecPerKm) chips.push(`<span class="run-chip">Jog pace ${esc(fmtPace(rd.jogPaceSecPerKm))}</span>`);
               if (rd.hr) {
                 if (rd.hr.jogAvg !== null) chips.push(`<span class="run-chip">Jog ${rd.hr.jogAvg}/${rd.hr.jogMax} bpm</span>`);
                 else chips.push(`<span class="run-chip">Avg ${rd.hr.avg}/${rd.hr.max} bpm</span>`);
@@ -3211,6 +3679,11 @@
                 if (rd.hr.avgWalkDropBpm !== null) chips.push(`<span class="run-chip">Walk rec ${rd.hr.avgWalkDropBpm >= 0 ? '-' : '+'}${Math.abs(rd.hr.avgWalkDropBpm)}</span>`);
                 if (rd.hr.highAlerts > 0) chips.push(`<span class="run-chip warn">${rd.hr.highAlerts} high alert${rd.hr.highAlerts === 1 ? '' : 's'}</span>`);
               }
+              if (rd.decouplingPct !== null && rd.decouplingPct !== undefined) {
+                const sign = rd.decouplingPct >= 0 ? '+' : '';
+                chips.push(`<span class="run-chip ${rd.decouplingPct < 5 ? 'good' : rd.decouplingPct >= 8 ? 'warn' : ''}">Decouple ${sign}${rd.decouplingPct}%</span>`);
+              }
+              if (rd.elevGainM >= 10) chips.push(`<span class="run-chip">↗ ${rd.elevGainM}m</span>`);
               if (rd.rpe) chips.push(`<span class="run-chip">RPE ${rd.rpe}/10</span>`);
             }
             return `
@@ -3360,23 +3833,28 @@
     if (extraEl) {
       if (payload.type === 'cardio') {
         extraEl.classList.remove('hidden');
-        document.getElementById('fmDist').value = '';
+        const rd = payload.runData;
+        document.getElementById('fmDist').value = (rd && rd.distanceKm) ? String(rd.distanceKm) : '';
         document.getElementById('fmRpe').value = '';
         const prevEl = document.getElementById('fmCardioPreview');
-        const rd = payload.runData;
         if (rd) {
           const bits = [`<strong>Captured:</strong> ${fmtTime(rd.actualSec)}`];
+          if (rd.distanceKm) bits.push(`${rd.distanceKm} km (GPS)`);
+          if (rd.jogPaceSecPerKm) bits.push(`Jog ${fmtPace(rd.jogPaceSecPerKm)}`);
           if (rd.hr) {
-            if (rd.hr.jogAvg !== null) bits.push(`Jog ${rd.hr.jogAvg}/${rd.hr.jogMax} bpm`);
-            else bits.push(`HR ${rd.hr.avg}/${rd.hr.max} bpm`);
+            if (rd.hr.jogAvg !== null) bits.push(`Jog HR ${rd.hr.jogAvg}/${rd.hr.jogMax}`);
+            else bits.push(`HR ${rd.hr.avg}/${rd.hr.max}`);
             bits.push(`Z2 ${rd.hr.pctIn}%`);
-            if (rd.hr.cardiacDriftBpm !== null) bits.push(`Drift ${rd.hr.cardiacDriftBpm >= 0 ? '+' : ''}${rd.hr.cardiacDriftBpm} bpm`);
+            if (rd.hr.cardiacDriftBpm !== null) bits.push(`Drift ${rd.hr.cardiacDriftBpm >= 0 ? '+' : ''}${rd.hr.cardiacDriftBpm}`);
           } else {
-            bits.push('No BLE HR connected');
+            bits.push('No BLE HR');
+          }
+          if (rd.decouplingPct !== null && rd.decouplingPct !== undefined) {
+            bits.push(`Decouple ${rd.decouplingPct >= 0 ? '+' : ''}${rd.decouplingPct}%`);
           }
           prevEl.innerHTML = bits.join(' · ');
         } else {
-          prevEl.innerHTML = '<strong>Optional:</strong> Add distance from your Garmin &amp; effort (1–10) for better coaching.';
+          prevEl.innerHTML = '<strong>Optional:</strong> Add distance &amp; effort (1–10) for better coaching.';
         }
       } else {
         extraEl.classList.add('hidden');

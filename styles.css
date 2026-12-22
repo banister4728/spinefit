@@ -1442,3 +1442,37 @@ html, body {
   gap: 4px;
 }
 .hist-copy-btn:active { transform: scale(0.97); }
+
+/* Live GPS Distance & Pace Strip in Zone 2 */
+.gps-live-bar {
+  margin: 0 0 8px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: rgba(11, 17, 32, 0.52);
+  border: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.gps-live-bar.locked {
+  border-color: rgba(45, 212, 191, 0.4);
+  background: rgba(45, 212, 191, 0.07);
+}
+.gps-metrics {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.gps-dist {
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--text);
+}
+.gps-pace {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--accent);
+}
