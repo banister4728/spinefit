@@ -18,6 +18,7 @@ import android.bluetooth.le.ScanResult;
 import android.bluetooth.le.ScanSettings;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
@@ -67,6 +68,7 @@ import java.util.concurrent.Executors;
 public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitListener {
     private static final int REQ_BLE_PERMS = 4728;
     private static final int REQ_GPS_PERMS = 4729;
+    private static final int REQ_NOTIF_PERMS = 4730;
     private static final long HR_SCAN_TIMEOUT_MS = 15000L;
     private static final long HR_RECONNECT_DELAY_MS = 2000L;
     private static final int HR_MAX_RECONNECT_ATTEMPTS = 3;
@@ -100,6 +102,7 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
     private LocationListener gpsListener = null;
     private volatile boolean gpsActive = false;
     private Runnable pendingGpsAction = null;
+    private volatile boolean workoutServiceRunning = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -152,6 +155,7 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
         doStopHrScan();
         doDisconnectHr(true);
         doStopGps(true);
+        doStopWorkoutService();
         mainHandler.removeCallbacksAndMessages(null);
         executor.shutdownNow();
         if (tts != null) {
@@ -832,6 +836,53 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
         }
     }
 
+    /* ---------------- Pocket Mode Foreground Service & Reminders ---------------- */
+
+    private void requestNotifPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                runOnUiThread(() -> ActivityCompat.requestPermissions(
+                        this,
+                        new String[]{Manifest.permission.POST_NOTIFICATIONS},
+                        REQ_NOTIF_PERMS
+                ));
+            }
+        }
+    }
+
+    private void doStartWorkoutService(String title, String body) {
+        requestNotifPermissionIfNeeded();
+        try {
+            Intent i = new Intent(this, WorkoutForegroundService.class);
+            i.setAction(WorkoutForegroundService.ACTION_START);
+            i.putExtra(WorkoutForegroundService.EXTRA_TITLE, title != null ? title : "SpineFit Workout");
+            i.putExtra(WorkoutForegroundService.EXTRA_BODY, body != null ? body : "Active workout");
+            ContextCompat.startForegroundService(this, i);
+            workoutServiceRunning = true;
+        } catch (Exception ignored) {}
+    }
+
+    private void doUpdateWorkoutService(String title, String body) {
+        if (!workoutServiceRunning) return;
+        try {
+            Intent i = new Intent(this, WorkoutForegroundService.class);
+            i.setAction(WorkoutForegroundService.ACTION_UPDATE);
+            i.putExtra(WorkoutForegroundService.EXTRA_TITLE, title != null ? title : "SpineFit Workout");
+            i.putExtra(WorkoutForegroundService.EXTRA_BODY, body != null ? body : "Active workout");
+            startService(i);
+        } catch (Exception ignored) {}
+    }
+
+    private void doStopWorkoutService() {
+        if (!workoutServiceRunning) return;
+        workoutServiceRunning = false;
+        try {
+            Intent i = new Intent(this, WorkoutForegroundService.class);
+            i.setAction(WorkoutForegroundService.ACTION_STOP);
+            startService(i);
+        } catch (Exception ignored) {}
+    }
+
     private Vibrator getDeviceVibrator() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             VibratorManager vm = (VibratorManager) getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
@@ -1082,6 +1133,80 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
         @JavascriptInterface
         public void stopGps() {
             mainHandler.post(() -> doStopGps(false));
+        }
+
+        @JavascriptInterface
+        public void startWorkoutService(String title, String body) {
+            mainHandler.post(() -> doStartWorkoutService(title, body));
+        }
+
+        @JavascriptInterface
+        public void updateWorkoutService(String title, String body) {
+            mainHandler.post(() -> doUpdateWorkoutService(title, body));
+        }
+
+        @JavascriptInterface
+        public void stopWorkoutService() {
+            mainHandler.post(() -> doStopWorkoutService());
+        }
+
+        @JavascriptInterface
+        public void setReminders(boolean mobEnabled, int mobHour, int mobMin, boolean deskEnabled, int deskHour, int deskMin) {
+            if (mobEnabled || deskEnabled) requestNotifPermissionIfNeeded();
+            SharedPreferences prefs = getSharedPreferences(ReminderReceiver.PREFS_NAME, Context.MODE_PRIVATE);
+            prefs.edit()
+                    .putBoolean("mob_enabled", mobEnabled)
+                    .putInt("mob_hour", Math.max(0, Math.min(23, mobHour)))
+                    .putInt("mob_min", Math.max(0, Math.min(59, mobMin)))
+                    .putBoolean("desk_enabled", deskEnabled)
+                    .putInt("desk_hour", Math.max(0, Math.min(23, deskHour)))
+                    .putInt("desk_min", Math.max(0, Math.min(59, deskMin)))
+                    .apply();
+            ReminderReceiver.scheduleAll(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public String getReminders() {
+            try {
+                SharedPreferences prefs = getSharedPreferences(ReminderReceiver.PREFS_NAME, Context.MODE_PRIVATE);
+                JSONObject obj = new JSONObject();
+                obj.put("mobEnabled", prefs.getBoolean("mob_enabled", false));
+                obj.put("mobHour", prefs.getInt("mob_hour", 8));
+                obj.put("mobMin", prefs.getInt("mob_min", 0));
+                obj.put("deskEnabled", prefs.getBoolean("desk_enabled", false));
+                obj.put("deskHour", prefs.getInt("desk_hour", 15));
+                obj.put("deskMin", prefs.getInt("desk_min", 0));
+                return obj.toString();
+            } catch (Exception e) {
+                return "{}";
+            }
+        }
+
+        @JavascriptInterface
+        public boolean shareJsonBackup(String filename, String jsonContent) {
+            try {
+                String safe = (filename != null && !filename.trim().isEmpty())
+                        ? filename.replaceAll("[^a-zA-Z0-9._-]", "_")
+                        : "spinefit-backup.json";
+                if (!safe.endsWith(".json")) safe += ".json";
+                File outFile = new File(getCacheDir(), safe);
+                try (FileOutputStream out = new FileOutputStream(outFile)) {
+                    out.write((jsonContent != null ? jsonContent : "{}").getBytes("UTF-8"));
+                    out.flush();
+                }
+                Uri contentUri = FileProvider.getUriForFile(MainActivity.this, getPackageName() + ".fileprovider", outFile);
+                Intent share = new Intent(Intent.ACTION_SEND);
+                share.setType("application/json");
+                share.putExtra(Intent.EXTRA_STREAM, contentUri);
+                share.putExtra(Intent.EXTRA_SUBJECT, "SpineFit Backup");
+                share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                Intent chooser = Intent.createChooser(share, "Save or Share SpineFit Backup");
+                chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                runOnUiThread(() -> startActivity(chooser));
+                return true;
+            } catch (Exception e) {
+                return false;
+            }
         }
     }
 }

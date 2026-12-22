@@ -1476,3 +1476,132 @@ html, body {
   font-weight: 700;
   color: var(--accent);
 }
+
+/* 24h Next-Morning Spine Check-In Banner */
+.morning-card {
+  background: linear-gradient(135deg, rgba(251, 191, 36, 0.14), rgba(45, 212, 191, 0.08));
+  border: 1px solid rgba(251, 191, 36, 0.38);
+  border-radius: var(--radius);
+  padding: 13px 14px;
+  margin-bottom: 12px;
+}
+.morning-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.morning-btns {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.morning-btns button {
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  padding: 8px 6px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  background: var(--bg-card);
+  color: var(--text);
+}
+.morning-btns button.green { border-color: rgba(52, 211, 153, 0.45); color: var(--green); background: var(--green-bg); }
+.morning-btns button.yellow { border-color: rgba(251, 191, 36, 0.45); color: var(--yellow); background: var(--yellow-bg); }
+.morning-btns button.red { border-color: rgba(251, 113, 133, 0.45); color: var(--red); background: var(--red-bg); }
+
+/* Offline SVG Charts */
+.chart-card {
+  background: rgba(11, 17, 32, 0.55);
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  padding: 10px 10px 8px;
+  margin: 0 0 12px;
+}
+.chart-hdr {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.chart-title {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--text-dim);
+  font-weight: 700;
+}
+.chart-meta {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+.chart-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+.split-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.split-table th {
+  text-align: left;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-dim);
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--line);
+}
+.split-table td {
+  padding: 6px;
+  border-bottom: 1px dashed rgba(148, 163, 184, 0.12);
+  color: var(--text-soft);
+}
+
+/* Gym warm-up hint pill */
+.wu-hint {
+  font-size: 11.5px;
+  color: #fde68a;
+  background: rgba(251, 191, 36, 0.10);
+  border: 1px solid rgba(251, 191, 36, 0.25);
+  border-radius: 9px;
+  padding: 6px 9px;
+  margin-bottom: 8px;
+}
+
+/* Reminders & Backup nudge */
+.reminder-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 0;
+  border-bottom: 1px dashed var(--line);
+}
+.reminder-row:last-child { border-bottom: 0; padding-bottom: 2px; }
+.reminder-time {
+  background: var(--bg-elev);
+  border: 1px solid var(--line-strong);
+  color: var(--text);
+  border-radius: 9px;
+  padding: 6px 8px;
+  font-size: 13px;
+  font-weight: 700;
+  font-family: inherit;
+}
+.backup-warn {
+  font-size: 12px;
+  color: #fde68a;
+  background: rgba(251, 191, 36, 0.10);
+  border: 1px solid rgba(251, 191, 36, 0.30);
+  border-radius: 10px;
+  padding: 8px 10px;
+  margin-bottom: 10px;
+}

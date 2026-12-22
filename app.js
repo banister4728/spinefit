@@ -7,7 +7,7 @@
   const MK_MAP = Object.create(null);
   MK_DB.forEach(e => { MK_MAP[String(e.id)] = e; });
   const FEDB = window.FEDB_DATA || { cdnBase: '', sf: {}, mk: {} };
-  const APP_VERSION = 'v1.21.0';
+  const APP_VERSION = 'v1.22.0';
   const STORE_KEY = 'spinefit_state_v1';
   const RING_CIRCUM = 2 * Math.PI * 96; // 603.19
   function getNative() {
@@ -70,10 +70,19 @@
       wakeLock: true,
       hrVoiceAlerts: true,
       gpsTracking: true,
+      kmVoiceSummary: true,
+      autoPause: true,
+      reminders: {
+        mobEnabled: false,
+        mobTime: '08:00',
+        deskEnabled: false,
+        deskTime: '15:00'
+      },
       lastHrDevice: null,
       restingHR: DATA.profile.defaultRestingHR,
       age: DATA.profile.defaultAge
     },
+    lastBackupAt: 0,
     activeTab: 'today',
     guideMode: 'safety',   // 'safety' | 'library'
     mobilityMode: 'daily', // 'daily' | 'desk' | 'warmup'
@@ -116,7 +125,15 @@
       return {
         ...base,
         ...parsed,
-        settings: { ...base.settings, ...(parsed.settings || {}) },
+        settings: {
+          ...base.settings,
+          ...(parsed.settings || {}),
+          reminders: {
+            ...base.settings.reminders,
+            ...((parsed.settings && parsed.settings.reminders) || {})
+          }
+        },
+        lastBackupAt: parsed.lastBackupAt || 0,
         expandedNotes: parsed.expandedNotes || {},
         exerciseNotes: parsed.exerciseNotes || {},
         exerciseHistory: parsed.exerciseHistory || {},
@@ -457,8 +474,33 @@
         : `Start Daily Mobility`;
 
     const lastLog = state.history[0];
+    const pendingMorning = state.history.find(h => {
+      if (h.type !== 'gym' && h.type !== 'cardio') return false;
+      if (h.nextDayCheckIn || h.nextDayDismissed) return false;
+      if (h.dateISO.slice(0, 10) === todayStr) return false;
+      const ageHrs = (Date.now() - new Date(h.dateISO).getTime()) / 3600000;
+      return ageHrs >= 6 && ageHrs <= 40;
+    });
+
+    const morningHtml = pendingMorning ? `
+      <div class="morning-card" id="morningCheckCard">
+        <div class="morning-head">
+          <div>
+            <div class="hero-eyebrow" style="color:var(--yellow);margin-bottom:2px;">24-Hour Spine Check-In</div>
+            <div style="font-size:13.5px;font-weight:700;">How did your back &amp; right shin wake up after ${esc(pendingMorning.title)}?</div>
+          </div>
+          <button class="ex-hist-del" id="morningDismiss" aria-label="Dismiss check-in">✕</button>
+        </div>
+        <div class="morning-btns">
+          <button class="green" data-mlevel="green">🟢 Calm</button>
+          <button class="yellow" data-mlevel="yellow">🟡 Stiff</button>
+          <button class="red" data-mlevel="red">🔴 Tingly</button>
+        </div>
+      </div>
+    ` : '';
 
     el.innerHTML = `
+      ${morningHtml}
       <div class="card hero-card">
         <div class="hero-eyebrow">${new Date().toLocaleDateString('en-SG', { weekday: 'long', day: 'numeric', month: 'short' })} · Today's Plan</div>
         <h2 class="hero-title">${esc(todaySched.label)}</h2>
@@ -527,7 +569,10 @@
       ${lastLog ? `
         <div class="section-head">
           <h3 class="section-title">Last Check-In</h3>
-          <button class="cue-toggle" id="goHistoryBtn">View all</button>
+          <div style="display:flex;align-items:center;gap:10px;">
+            <button class="cue-toggle" id="todayCopyWeekBtn" style="color:var(--sky);">📋 Weekly Report</button>
+            <button class="cue-toggle" id="goHistoryBtn">View all</button>
+          </div>
         </div>
         <div class="card" style="padding:12px 14px;">
           <div class="hist-item" style="background:none;border:0;padding:0;margin:0;">
@@ -541,6 +586,29 @@
         </div>
       ` : ''}
     `;
+
+    if (pendingMorning) {
+      el.querySelectorAll('[data-mlevel]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const lvl = btn.dataset.mlevel;
+          pendingMorning.nextDayCheckIn = { traffic: lvl, dateISO: new Date().toISOString() };
+          saveState();
+          toast(lvl === 'green' ? '24h check-in: Green ✓' : lvl === 'yellow' ? '24h check-in: Yellow — consider repeating/easing off' : '24h check-in: Red — take it easy today');
+          renderToday();
+        });
+      });
+      const dm = el.querySelector('#morningDismiss');
+      if (dm) dm.addEventListener('click', () => {
+        pendingMorning.nextDayDismissed = true;
+        saveState();
+        renderToday();
+      });
+    }
+    const twb = el.querySelector('#todayCopyWeekBtn');
+    if (twb) twb.addEventListener('click', async () => {
+      const ok = await copyToClipboard(formatWeeklyReport());
+      toast(ok ? 'Weekly report copied — paste into chat!' : 'Could not copy report');
+    });
 
     el.querySelector('#todayPrimaryBtn').addEventListener('click', () => {
       if (todaySched.type === 'gym') {
@@ -685,6 +753,7 @@
     mob.speechGen++;
     clearInterval(mob.rafId);
     mob.rafId = null;
+    maybeStopNativeWorkoutService();
   }
 
   function getActivePace(step, elapsed) {
@@ -823,6 +892,7 @@
         }
       }
       mob.rafId = setInterval(tickMob, 120);
+      syncNativeWorkoutService('mobility', true);
     } else {
       mob.remaining = Math.max(0, (mob.endAt - Date.now()) / 1000);
       stopMobTimer();
@@ -892,6 +962,7 @@
         speak(String(ceilLeft), { rate: 1.15 });
       }
     }
+    syncNativeWorkoutService('mobility', false);
     updateMobDOM();
   }
 
@@ -1165,6 +1236,7 @@
     remaining: 0,
     endAt: 0,
     label: 'Rest Timer',
+    lastSpoken: -1,
     intervalId: null
   };
 
@@ -1173,12 +1245,19 @@
     rest.remaining = seconds;
     rest.endAt = Date.now() + seconds * 1000;
     rest.label = label;
+    rest.lastSpoken = -1;
     clearInterval(rest.intervalId);
     document.getElementById('restDock').classList.remove('hidden');
     updateRestDock();
     updateWakeLock();
     rest.intervalId = setInterval(() => {
       const left = (rest.endAt - Date.now()) / 1000;
+      const ceilL = Math.ceil(left);
+      if (ceilL <= 3 && ceilL >= 1 && ceilL !== rest.lastSpoken) {
+        rest.lastSpoken = ceilL;
+        playCue('tick');
+        speak(String(ceilL), { rate: 1.15 });
+      }
       if (left <= 0) {
         clearInterval(rest.intervalId);
         rest.intervalId = null;
@@ -1329,6 +1408,9 @@
           ${state.lastWeights[ex.id] ? `<span class="badge green">Last: ${esc(state.lastWeights[ex.id])} kg</span>` : ''}
         </div>
         ${pinnedNote ? `<div class="pinned-note"><span>📌</span><span>${esc(pinnedNote)}</span></div>` : ''}
+        ${(!ex.timed && /^\d+(\.\d+)?$/.test(String(state.lastWeights[ex.id] || '').trim()) && Number(state.lastWeights[ex.id]) >= 10)
+          ? `<div class="wu-hint">🔥 Warm-up: 1×8 @ ${Math.max(2.5, Math.round((Number(state.lastWeights[ex.id]) * 0.5) / 2.5) * 2.5)} kg</div>`
+          : ''}
         ${progReady ? `<div class="prog-hint">⬆️ Hit top of range cleanly last time — try +1–2.5 kg if feeling Green!</div>` : ''}
         <div class="ex-actions-row">
           <button class="cue-toggle" data-cue-toggle="${ex.id}">${cuesOpen ? '▾ Hide cues' : '▸ Cues'}</button>
@@ -1556,7 +1638,8 @@
       listEl.innerHTML = `<p class="muted">No past workouts logged for ${esc(activeHistEx.name)} yet. Complete sets and tap "Finish &amp; Log Day ${esc(activeHistDay)}" to record dates, weights, reps, and comments here.</p>`;
       return;
     }
-    listEl.innerHTML = entries.map(entry => {
+    const trendHtml = buildGymTrendSvg(entries);
+    listEl.innerHTML = trendHtml + entries.map(entry => {
       const dt = new Date(entry.dateISO).toLocaleString('en-SG', { dateStyle: 'medium', timeStyle: 'short' });
       const chips = (entry.sets || []).map((s, i) => {
         const wText = s.w ? `${s.w}${/^\d+(\.\d+)?$/.test(s.w) ? 'kg' : ''}` : 'BW';
@@ -1740,6 +1823,7 @@
     idx: 0,
     remaining: 0,
     running: false,
+    autoPaused: false,
     endAt: 0,
     lastSpoken: -1,
     intervalId: null
@@ -1777,8 +1861,389 @@
     glitchCount: 0,
     lastAlt: null,
     recentPoints: [], // [{ ts, dM }] for 15s rolling pace
+    lastMovedAt: 0,
+    autoPauseCheckId: null,
     webWatchId: null
   };
+
+  let lastFgsUpdateAt = 0;
+
+  function syncNativeWorkoutService(mode, isStart = false) {
+    const n = getNative();
+    if (!n || typeof n.startWorkoutService !== 'function') return;
+    let title = 'SpineFit Workout';
+    let body = 'Tracking timer & voice cues';
+    if (mode === 'cardio' || cardio.running || cardio.autoPaused) {
+      const seg = cardio.segs[cardio.idx];
+      const lbl = cardio.autoPaused ? 'AUTO-PAUSED' : (seg ? seg.label : 'Zone 2');
+      title = `${lbl} · ${fmtTime(cardio.remaining)}`;
+      const bits = [];
+      if (hr.status === 'connected' && hr.bpm && !hr.stale) {
+        const z = classifyHr(hr.bpm);
+        bits.push(`${hr.bpm} bpm (${z.key === 'in' ? 'IN Z2' : z.key === 'below' ? 'LOW' : 'HIGH'})`);
+      }
+      if (hrStats.distM >= 10) bits.push(`${(hrStats.distM / 1000).toFixed(2)} km`);
+      body = bits.length ? bits.join(' · ') : 'Zone 2 timer & sensors active';
+    } else if (mode === 'mobility' || mob.running) {
+      const step = mob.steps[mob.idx];
+      title = step ? `${step.ex.name}` : 'SpineFit Mobility';
+      body = `${fmtTime(mob.remaining)} left · ${mob.paceLabel || 'Voice cues active'}`;
+    }
+    const now = Date.now();
+    if (isStart) {
+      lastFgsUpdateAt = now;
+      try { n.startWorkoutService(title, body); } catch {}
+    } else if (now - lastFgsUpdateAt >= 2500) {
+      lastFgsUpdateAt = now;
+      try { n.updateWorkoutService(title, body); } catch {}
+    }
+  }
+
+  function maybeStopNativeWorkoutService() {
+    if (cardio.running || cardio.autoPaused || mob.running) return;
+    const n = getNative();
+    if (n && typeof n.stopWorkoutService === 'function') {
+      try { n.stopWorkoutService(); } catch {}
+    }
+  }
+
+  function startAutoPauseMonitor() {
+    stopAutoPauseMonitor();
+    gps.autoPauseCheckId = setInterval(() => {
+      if (!cardio.running || !state.settings.autoPause) return;
+      if (gps.status !== 'locked' || hrStats.distM < 50 || !gps.lastMovedAt) return;
+      if (Date.now() - gps.lastMovedAt >= 8000) {
+        enterCardioAutoPause();
+      }
+    }, 1000);
+  }
+
+  function stopAutoPauseMonitor() {
+    if (gps.autoPauseCheckId) {
+      clearInterval(gps.autoPauseCheckId);
+      gps.autoPauseCheckId = null;
+    }
+  }
+
+  function enterCardioAutoPause() {
+    if (!cardio.running) return;
+    cardio.remaining = Math.max(0, (cardio.endAt - Date.now()) / 1000);
+    cardio.autoPaused = true;
+    cardio.running = false;
+    flushCardioClock();
+    hrStats.lastTickAt = 0;
+    clearInterval(cardio.intervalId);
+    cardio.intervalId = null;
+    gps.currentPaceSec = null;
+    speak('Auto paused.');
+    syncNativeWorkoutService('cardio', false);
+    updateCardioDOM();
+  }
+
+  function resumeFromCardioAutoPause() {
+    if (!cardio.autoPaused) return;
+    cardio.autoPaused = false;
+    cardio.running = true;
+    hrStats.lastTickAt = Date.now();
+    hrStats.lastSampleAt = 0;
+    cardio.endAt = Date.now() + cardio.remaining * 1000;
+    gps.lastMovedAt = Date.now();
+    cardio.intervalId = setInterval(tickCardio, 200);
+    speak('Resuming.');
+    syncNativeWorkoutService('cardio', false);
+    updateCardioDOM();
+  }
+
+  function formatSpokenPace(secPerKm) {
+    if (!Number.isFinite(secPerKm) || secPerKm <= 0) return '';
+    const m = Math.floor(secPerKm / 60);
+    const s = Math.round(secPerKm % 60);
+    if (s === 60) return `${m + 1} minutes flat`;
+    return s === 0 ? `${m} minutes flat` : `${m} ${String(s).padStart(2, '0')}`;
+  }
+
+  function getZone2ProgressionHint(plan) {
+    if (!plan || plan.id === 'w16' || plan.phase === 'swap') return null;
+    const cutoff = Date.now() - 21 * 86400 * 1000;
+    const recent = state.history.filter(h =>
+      h.type === 'cardio' &&
+      h.ref === plan.id &&
+      new Date(h.dateISO).getTime() >= cutoff
+    );
+    const clean = recent.filter(h => {
+      if (h.traffic !== 'green') return false;
+      if (h.nextDayCheckIn && h.nextDayCheckIn.traffic !== 'green') return false;
+      if (h.runData && h.runData.hr) {
+        if (h.runData.hr.highAlerts > 1) return false;
+        if (h.runData.hr.cardiacDriftBpm !== null && h.runData.hr.cardiacDriftBpm >= 10) return false;
+      }
+      return true;
+    });
+    const needed = plan.phase === 'p1' ? 2 : 1;
+    if (clean.length < needed) return null;
+    const idx = DATA.cardioPlans.findIndex(p => p.id === plan.id);
+    const nextPlan = (idx >= 0 && idx + 1 < DATA.cardioPlans.length && DATA.cardioPlans[idx + 1].phase !== 'swap')
+      ? DATA.cardioPlans[idx + 1]
+      : null;
+    if (!nextPlan) return null;
+    return { nextPlan, cleanCount: clean.length };
+  }
+
+  function buildRunChartSvg(rd) {
+    const tl = (rd && Array.isArray(rd.timeline)) ? rd.timeline : [];
+    const hrPts = tl.filter(p => Number.isFinite(p.hr) && p.hr > 30);
+    if (hrPts.length < 2) return '';
+    const W = 320, H = 132, pL = 28, pR = 8, pT = 10, pB = 20;
+    const cW = W - pL - pR, cH = H - pT - pB;
+    const zLow = (rd.targetZ2 && rd.targetZ2.low) || 126;
+    const zHigh = (rd.targetZ2 && rd.targetZ2.high) || 138;
+    const vals = hrPts.map(p => p.hr);
+    const minY = Math.min(zLow - 12, ...vals) - 4;
+    const maxY = Math.max(zHigh + 10, ...vals) + 4;
+    const spanY = Math.max(10, maxY - minY);
+    const maxM = Math.max(2, ...tl.map(p => p.m));
+    const maxD = Math.max(80, ...tl.map(p => p.d || 0));
+
+    const xOf = (m) => pL + ((m - 1) / Math.max(1, maxM - 1)) * cW;
+    const yOf = (v) => pT + cH - ((v - minY) / spanY) * cH;
+
+    const bandTop = Math.max(pT, yOf(zHigh));
+    const bandBot = Math.min(pT + cH, yOf(zLow));
+    const bandH = Math.max(2, bandBot - bandTop);
+
+    const barW = Math.max(2, Math.min(10, cW / Math.max(1, tl.length) - 1));
+    const bars = tl.map(p => {
+      const bH = Math.round(((p.d || 0) / maxD) * (cH * 0.28));
+      const col = p.ph === 'J' ? 'rgba(56,189,248,0.28)' : 'rgba(148,163,184,0.16)';
+      return `<rect x="${(xOf(p.m) - barW / 2).toFixed(1)}" y="${(pT + cH - bH).toFixed(1)}" width="${barW.toFixed(1)}" height="${bH}" fill="${col}" rx="1"/>`;
+    }).join('');
+
+    const pathD = hrPts.map((p, i) => `${i === 0 ? 'M' : 'L'}${xOf(p.m).toFixed(1)},${yOf(p.hr).toFixed(1)}`).join(' ');
+    const avgHr = Math.round(vals.reduce((a, b) => a + b, 0) / vals.length);
+
+    return `
+      <div class="chart-card">
+        <div class="chart-hdr">
+          <span class="chart-title">Heart Rate &amp; Distance Trend</span>
+          <span class="chart-meta">Z2 ${zLow}–${zHigh} · Avg ${avgHr} bpm</span>
+        </div>
+        <svg viewBox="0 0 ${W} ${H}" class="chart-svg">
+          <rect x="${pL}" y="${bandTop.toFixed(1)}" width="${cW}" height="${bandH.toFixed(1)}" fill="rgba(52,211,153,0.16)" rx="3"/>
+          <line x1="${pL}" y1="${yOf(zHigh).toFixed(1)}" x2="${W - pR}" y2="${yOf(zHigh).toFixed(1)}" stroke="rgba(52,211,153,0.45)" stroke-dasharray="3,3" stroke-width="1"/>
+          <line x1="${pL}" y1="${yOf(zLow).toFixed(1)}" x2="${W - pR}" y2="${yOf(zLow).toFixed(1)}" stroke="rgba(52,211,153,0.35)" stroke-dasharray="3,3" stroke-width="1"/>
+          ${bars}
+          <path d="${pathD}" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+          <text x="2" y="${(yOf(zHigh) + 3).toFixed(1)}" fill="#34d399" font-size="9" font-weight="700">${zHigh}</text>
+          <text x="2" y="${(yOf(zLow) + 3).toFixed(1)}" fill="#34d399" font-size="9" font-weight="700">${zLow}</text>
+          <text x="${pL}" y="${H - 4}" fill="#94a3b8" font-size="9">1m</text>
+          <text x="${W - pR}" y="${H - 4}" fill="#94a3b8" font-size="9" text-anchor="end">${maxM}m</text>
+        </svg>
+      </div>
+    `;
+  }
+
+  function buildMultiRunTrendSvg(runs) {
+    const valid = runs.slice(0, 12).reverse().filter(r => r.runData && (r.runData.distanceKm || (r.runData.hr && r.runData.hr.jogAvg)));
+    if (valid.length < 2) return '';
+    const W = 320, H = 96, pL = 26, pR = 10, pT = 12, pB = 18;
+    const cW = W - pL - pR, cH = H - pT - pB;
+    const hasDist = valid.some(r => r.runData.distanceKm > 0);
+    const maxD = Math.max(1, ...valid.map(r => r.runData.distanceKm || 0));
+    const totalKm = valid.reduce((a, r) => a + (r.runData.distanceKm || 0), 0);
+    const barW = Math.max(10, Math.min(26, (cW / valid.length) - 6));
+    const xOf = (i) => pL + (i + 0.5) * (cW / valid.length);
+    const bars = valid.map((r, i) => {
+      const val = hasDist ? (r.runData.distanceKm || 0) : ((r.runData.hr && r.runData.hr.jogAvg) || 0);
+      const scaleMax = hasDist ? maxD : 180;
+      const bH = Math.max(4, Math.round((val / scaleMax) * cH));
+      const lbl = new Date(r.dateISO).toLocaleDateString('en-SG', { day: 'numeric', month: 'short' });
+      return `
+        <rect x="${(xOf(i) - barW / 2).toFixed(1)}" y="${(pT + cH - bH).toFixed(1)}" width="${barW.toFixed(1)}" height="${bH}" fill="rgba(45,212,191,0.65)" rx="3"/>
+        <text x="${xOf(i).toFixed(1)}" y="${H - 4}" fill="#94a3b8" font-size="8" text-anchor="middle">${lbl.split(' ')[0]}</text>
+      `;
+    }).join('');
+    return `
+      <div class="chart-card" style="margin-bottom:10px;">
+        <div class="chart-hdr">
+          <span class="chart-title">${hasDist ? 'Recent Run Distance' : 'Recent Run Avg HR'}</span>
+          <span class="chart-meta">${hasDist ? `${totalKm.toFixed(1)} km across ${valid.length} runs` : `${valid.length} runs`}</span>
+        </div>
+        <svg viewBox="0 0 ${W} ${H}" class="chart-svg">
+          ${bars}
+          <text x="2" y="${pT + 6}" fill="#94a3b8" font-size="8.5">${hasDist ? `${maxD.toFixed(1)}k` : '180'}</text>
+        </svg>
+      </div>
+    `;
+  }
+
+  function buildGymTrendSvg(entries) {
+    const pts = entries.slice().reverse().map(e => {
+      const numWeights = (e.sets || []).map(s => parseFloat(s.w)).filter(w => Number.isFinite(w) && w > 0);
+      if (!numWeights.length) return null;
+      return { dateISO: e.dateISO, w: Math.max(...numWeights) };
+    }).filter(Boolean);
+    if (pts.length < 2) return '';
+    const W = 320, H = 96, pL = 30, pR = 10, pT = 12, pB = 18;
+    const cW = W - pL - pR, cH = H - pT - pB;
+    const minW = Math.min(...pts.map(p => p.w));
+    const maxW = Math.max(...pts.map(p => p.w));
+    const lo = Math.max(0, minW - 2.5);
+    const hi = Math.max(lo + 5, maxW + 2.5);
+    const xOf = (i) => pL + (i / Math.max(1, pts.length - 1)) * cW;
+    const yOf = (w) => pT + cH - ((w - lo) / (hi - lo)) * cH;
+    const pathD = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${xOf(i).toFixed(1)},${yOf(p.w).toFixed(1)}`).join(' ');
+    const dots = pts.map((p, i) => `<circle cx="${xOf(i).toFixed(1)}" cy="${yOf(p.w).toFixed(1)}" r="3.2" fill="#2dd4bf"/>`).join('');
+    const delta = pts[pts.length - 1].w - pts[0].w;
+    const dStr = `${delta >= 0 ? '+' : ''}${Math.round(delta * 10) / 10} kg`;
+    return `
+      <div class="chart-card">
+        <div class="chart-hdr">
+          <span class="chart-title">Top Set Weight Trend</span>
+          <span class="chart-meta">${pts[0].w} → ${pts[pts.length - 1].w} kg (${dStr})</span>
+        </div>
+        <svg viewBox="0 0 ${W} ${H}" class="chart-svg">
+          <path d="${pathD}" fill="none" stroke="#2dd4bf" stroke-width="2" stroke-linejoin="round"/>
+          ${dots}
+          <text x="2" y="${pT + 6}" fill="#94a3b8" font-size="8.5">${Math.round(hi)}</text>
+          <text x="2" y="${pT + cH}" fill="#94a3b8" font-size="8.5">${Math.round(lo)}</text>
+          <text x="${pL}" y="${H - 4}" fill="#94a3b8" font-size="8">${new Date(pts[0].dateISO).toLocaleDateString('en-SG', { day: 'numeric', month: 'short' })}</text>
+          <text x="${W - pR}" y="${H - 4}" fill="#94a3b8" font-size="8" text-anchor="end">${new Date(pts[pts.length - 1].dateISO).toLocaleDateString('en-SG', { day: 'numeric', month: 'short' })}</text>
+        </svg>
+      </div>
+    `;
+  }
+
+  function openRunDetailModal(entry) {
+    if (!entry) return;
+    const rd = entry.runData;
+    document.getElementById('rdEyebrow').textContent = new Date(entry.dateISO).toLocaleString('en-SG', { dateStyle: 'medium', timeStyle: 'short' });
+    document.getElementById('rdTitle').textContent = entry.title || 'Zone 2 Run';
+    const body = document.getElementById('rdBody');
+
+    const chartHtml = rd ? buildRunChartSvg(rd) : '';
+    const splitsHtml = (rd && Array.isArray(rd.kmSplits) && rd.kmSplits.length) ? `
+      <div class="chart-card">
+        <div class="chart-hdr"><span class="chart-title">Per-Km Splits</span></div>
+        <table class="split-table">
+          <thead><tr><th>Km</th><th>Pace</th><th>Avg/Max HR</th><th>Z2%</th></tr></thead>
+          <tbody>
+            ${rd.kmSplits.map(sp => `
+              <tr>
+                <td>${sp.km}${sp.partial ? ` (${sp.distM}m)` : ''}</td>
+                <td>${esc(fmtPace(sp.paceSecPerKm))}</td>
+                <td>${sp.avgHr !== null ? `${sp.avgHr}/${sp.maxHr}` : '—'}</td>
+                <td>${sp.pctInZ2 !== null ? `${sp.pctInZ2}%` : '—'}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    ` : '';
+
+    const ivHtml = (rd && Array.isArray(rd.intervals) && rd.intervals.length) ? `
+      <div class="chart-card">
+        <div class="chart-hdr"><span class="chart-title">Intervals</span></div>
+        <table class="split-table">
+          <thead><tr><th>Segment</th><th>Time</th><th>Dist</th><th>HR</th></tr></thead>
+          <tbody>
+            ${rd.intervals.map(iv => `
+              <tr>
+                <td>${esc(iv.label)}</td>
+                <td>${esc(fmtTime(iv.sec))}</td>
+                <td>${iv.distM ? `${iv.distM}m` : '—'}</td>
+                <td>${iv.avg !== null ? `${iv.avg}/${iv.max}` : '—'}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    ` : '';
+
+    const summaryHtml = rd ? `
+      <div class="run-chips" style="margin-bottom:10px;">
+        <span class="run-chip">${esc(fmtTime(rd.actualSec))}</span>
+        ${rd.distanceKm ? `<span class="run-chip">${rd.distanceKm} km · ${esc(fmtPace(rd.avgPaceSecPerKm))}</span>` : ''}
+        ${rd.jogPaceSecPerKm ? `<span class="run-chip">Jog ${esc(fmtPace(rd.jogPaceSecPerKm))}</span>` : ''}
+        ${rd.hr ? `<span class="run-chip good">Z2 ${rd.hr.pctIn}%</span>` : ''}
+        ${(rd.decouplingPct !== null && rd.decouplingPct !== undefined) ? `<span class="run-chip ${rd.decouplingPct < 5 ? 'good' : 'warn'}">Decouple ${rd.decouplingPct >= 0 ? '+' : ''}${rd.decouplingPct}%</span>` : ''}
+        ${rd.rpe ? `<span class="run-chip">RPE ${rd.rpe}/10</span>` : ''}
+      </div>
+    ` : '';
+
+    const nextDayHtml = entry.nextDayCheckIn
+      ? `<div class="small muted" style="margin-bottom:10px;">24h Next-Morning Spine Check-In: <strong class="badge ${esc(entry.nextDayCheckIn.traffic)}">${esc(entry.nextDayCheckIn.traffic.toUpperCase())}</strong></div>`
+      : '';
+
+    body.innerHTML = `
+      ${summaryHtml}
+      ${nextDayHtml}
+      ${chartHtml}
+      ${splitsHtml}
+      ${ivHtml}
+      ${entry.note ? `<div class="cue-box" style="margin-bottom:10px;">📝 ${esc(entry.note)}</div>` : ''}
+      <button class="btn primary full" id="rdCopyBtn">📋 Copy Full Run Report</button>
+    `;
+    const cb = body.querySelector('#rdCopyBtn');
+    if (cb) cb.addEventListener('click', async () => {
+      const ok = await copyToClipboard(formatRunReport(entry));
+      toast(ok ? 'Run report copied — paste into chat!' : 'Could not copy');
+    });
+    document.getElementById('runDetailModal').classList.remove('hidden');
+  }
+
+  document.getElementById('rdClose').addEventListener('click', () => {
+    document.getElementById('runDetailModal').classList.add('hidden');
+  });
+
+  function formatWeeklyReport() {
+    const now = new Date();
+    const cutoff = now.getTime() - 7 * 86400 * 1000;
+    const recent = state.history.filter(h => new Date(h.dateISO).getTime() >= cutoff);
+    const mobCount = recent.filter(h => h.type === 'mobility').length;
+    const gymList = recent.filter(h => h.type === 'gym');
+    const runList = recent.filter(h => h.type === 'cardio');
+    const lines = [];
+    lines.push(`SpineFit Weekly Report — Ending ${now.toLocaleDateString('en-SG', { dateStyle: 'medium' })}`);
+    lines.push(`Overview: ${mobCount} mobility · ${gymList.length} gym · ${runList.length} Zone 2 run(s)`);
+    if (runList.length) {
+      lines.push('');
+      lines.push('ZONE 2 RUNS:');
+      runList.forEach(r => {
+        const dt = new Date(r.dateISO).toLocaleDateString('en-SG', { day: 'numeric', month: 'short' });
+        const rd = r.runData;
+        const bits = [`${dt}: ${r.title}`, `Check-in ${(r.traffic || 'green').toUpperCase()}`];
+        if (r.nextDayCheckIn) bits.push(`24h ${r.nextDayCheckIn.traffic.toUpperCase()}`);
+        if (rd) {
+          if (rd.distanceKm) bits.push(`${rd.distanceKm} km @ ${fmtPace(rd.avgPaceSecPerKm)}`);
+          if (rd.hr) bits.push(`HR ${rd.hr.jogAvg || rd.hr.avg}/${rd.hr.jogMax || rd.hr.max} (Z2 ${rd.hr.pctIn}%)`);
+          if (rd.decouplingPct !== null && rd.decouplingPct !== undefined) bits.push(`Decouple ${rd.decouplingPct >= 0 ? '+' : ''}${rd.decouplingPct}%`);
+          if (rd.rpe) bits.push(`RPE ${rd.rpe}/10`);
+        }
+        lines.push(`- ${bits.join(' | ')}${r.note ? ` — "${r.note}"` : ''}`);
+      });
+    }
+    if (gymList.length) {
+      lines.push('');
+      lines.push('GYM SESSIONS:');
+      gymList.forEach(g => {
+        const dt = new Date(g.dateISO).toLocaleDateString('en-SG', { day: 'numeric', month: 'short' });
+        const nd = g.nextDayCheckIn ? ` | 24h ${g.nextDayCheckIn.traffic.toUpperCase()}` : '';
+        lines.push(`- ${dt}: ${g.title} (${g.summary || ''}) | ${(g.traffic || 'green').toUpperCase()}${nd}${g.note ? ` — "${g.note}"` : ''}`);
+      });
+      const recentExLines = [];
+      Object.keys(state.exerciseHistory || {}).forEach(exId => {
+        const last = state.exerciseHistory[exId][0];
+        if (!last || new Date(last.dateISO).getTime() < cutoff) return;
+        const setsTxt = (last.sets || []).map(s => `${s.w || 'BW'}×${s.r || '-'}`).join(', ');
+        recentExLines.push(`  • ${exId} (Day ${last.day}): ${setsTxt}${last.note ? ` [${last.note}]` : ''}`);
+      });
+      if (recentExLines.length) {
+        lines.push('  Logged lifts (latest in 7d):');
+        lines.push(...recentExLines.slice(0, 18));
+      }
+    }
+    return lines.join('\n');
+  }
 
   const hrStats = {
     startedAt: '',
@@ -1965,13 +2430,21 @@
     }
     gps.status = 'locked';
 
+    const ts = fix.ts || Date.now();
     if (!cardio.running) {
+      if (cardio.autoPaused) {
+        const resumeDist = gps.lastValidFix ? haversineM(gps.lastValidFix.lat, gps.lastValidFix.lon, fix.lat, fix.lon) : 0;
+        if (resumeDist >= 4 || (fix.hasSpeed && fix.speed >= 0.8)) {
+          gps.lastValidFix = { lat: fix.lat, lon: fix.lon, ts };
+          resumeFromCardioAutoPause();
+        }
+        return;
+      }
       gps.lastValidFix = null;
       updateCardioGpsDOM();
       return;
     }
 
-    const ts = fix.ts || Date.now();
     if (!gps.lastValidFix) {
       gps.lastValidFix = { lat: fix.lat, lon: fix.lon, ts };
       if (fix.hasAlt && acc <= 15) gps.lastAlt = fix.alt;
@@ -1998,6 +2471,7 @@
     // Anti-drift threshold when stationary
     const minStep = (fix.hasSpeed && fix.speed >= 0.6) ? 2.0 : Math.max(3.0, acc * 0.45);
     if (dM >= minStep) {
+      gps.lastMovedAt = Date.now();
       gps.lastValidFix = { lat: fix.lat, lon: fix.lon, ts };
       hrStats.distM += dM;
 
@@ -2041,7 +2515,7 @@
       const kmDist = hrStats.distM - hrStats.curKmStartDistM;
       if (kmDist >= 1000) {
         const splitSec = Math.max(1, Math.round(hrStats.activeSec - hrStats.curKmStartSec));
-        hrStats.kmSplits.push({
+        const split = {
           km: hrStats.kmSplits.length + 1,
           distM: Math.round(kmDist),
           sec: splitSec,
@@ -2050,7 +2524,8 @@
           maxHr: hrStats.curKmHrCount ? hrStats.curKmHrMax : null,
           pctInZ2: hrStats.curKmHrCount ? Math.round((hrStats.curKmInZ2Count / hrStats.curKmHrCount) * 100) : null,
           elevGainM: Math.round(hrStats.curKmElevGainM)
-        });
+        };
+        hrStats.kmSplits.push(split);
         hrStats.curKmStartDistM = hrStats.distM;
         hrStats.curKmStartSec = hrStats.activeSec;
         hrStats.curKmHrSum = 0;
@@ -2058,6 +2533,12 @@
         hrStats.curKmHrMax = 0;
         hrStats.curKmInZ2Count = 0;
         hrStats.curKmElevGainM = 0;
+        if (state.settings.voice && state.settings.kmVoiceSummary && cardio.running && cardio.remaining > 5) {
+          const hrSpoken = split.avgHr !== null
+            ? ` Heart rate ${split.avgHr}, ${classifyHr(split.avgHr).key === 'in' ? 'in Zone 2' : classifyHr(split.avgHr).key === 'below' ? 'below Zone 2' : 'above Zone 2'}.`
+            : '';
+          speak(`Kilometer ${split.km}. Pace ${formatSpokenPace(split.paceSecPerKm)}.${hrSpoken}`);
+        }
       }
 
       // Rolling 15s pace
@@ -2427,6 +2908,9 @@
       lines.push(`Summary: ${h.summary}`);
     }
     lines.push(`Spine Check-In: ${(h.traffic || 'green').toUpperCase()}${h.note ? ` — Note: ${h.note}` : ''}`);
+    if (h.nextDayCheckIn) {
+      lines.push(`24h Next-Morning Spine Check-In: ${h.nextDayCheckIn.traffic.toUpperCase()}`);
+    }
     if (rd && rd.targetZ2) {
       lines.push(`Target Z2: ${rd.targetZ2.low}–${rd.targetZ2.high} bpm (RHR ${rd.targetZ2.rhr || '—'}, Age ${rd.targetZ2.age})`);
     }
@@ -3055,8 +3539,53 @@
     hrStats.lastTickAt = 0;
     gps.lastValidFix = null;
     cardio.running = false;
+    cardio.autoPaused = false;
+    stopAutoPauseMonitor();
     clearInterval(cardio.intervalId);
     cardio.intervalId = null;
+    maybeStopNativeWorkoutService();
+  }
+
+  function tickCardio() {
+    flushCardioClock();
+    const left = (cardio.endAt - Date.now()) / 1000;
+    const cLeft = Math.ceil(left);
+    if (cLeft <= 3 && cLeft >= 1 && cLeft !== cardio.lastSpoken) {
+      cardio.lastSpoken = cLeft;
+      playCue('tick');
+    }
+    if (left <= 0) {
+      if (cardio.idx + 1 < cardio.segs.length) {
+        cardio.idx++;
+        cardio.remaining = cardio.segs[cardio.idx].duration;
+        cardio.endAt = Date.now() + cardio.remaining * 1000;
+        cardio.lastSpoken = -1;
+        announceCardioSeg(cardio.segs[cardio.idx]);
+        syncNativeWorkoutService('cardio', false);
+      } else {
+        const runData = buildRunDataObject(true);
+        stopCardio();
+        stopGpsTracking();
+        cardio.remaining = 0;
+        playCue('done');
+        const plan = DATA.cardioPlans.find(p => p.id === cardio.planId);
+        speak('Zone 2 session complete. Great work.');
+        const hrText = formatHrSummary();
+        openFinishModal({
+          type: 'cardio',
+          ref: plan.id,
+          title: `Zone 2 — ${plan.title}`,
+          summary: hrText ? `${plan.summary} · ${hrText}` : plan.summary,
+          hrSummary: getHrSummaryObject(),
+          runData
+        });
+      }
+      updateCardioDOM();
+      return;
+    }
+    cardio.remaining = left;
+    syncNativeWorkoutService('cardio', false);
+    updateCardioDOM();
   }
 
   function announceCardioSeg(seg) {
@@ -3081,6 +3610,7 @@
     ensureAudio();
     updateWakeLock();
     if (!cardio.running) {
+      cardio.autoPaused = false;
       if (cardio.idx >= cardio.segs.length) {
         cardio.idx = 0;
         cardio.remaining = cardio.segs[0].duration;
@@ -3093,50 +3623,15 @@
       if (state.settings.gpsTracking && (gps.status === 'off' || gps.status === 'error')) {
         startGpsTracking();
       }
+      gps.lastMovedAt = Date.now();
+      startAutoPauseMonitor();
       hrStats.lastTickAt = Date.now();
       hrStats.lastSampleAt = 0;
       cardio.endAt = Date.now() + cardio.remaining * 1000;
       cardio.lastSpoken = -1;
       if (fresh) announceCardioSeg(cardio.segs[cardio.idx]);
-      cardio.intervalId = setInterval(() => {
-        flushCardioClock();
-        const left = (cardio.endAt - Date.now()) / 1000;
-        const cLeft = Math.ceil(left);
-        if (cLeft <= 3 && cLeft >= 1 && cLeft !== cardio.lastSpoken) {
-          cardio.lastSpoken = cLeft;
-          playCue('tick');
-        }
-        if (left <= 0) {
-          if (cardio.idx + 1 < cardio.segs.length) {
-            cardio.idx++;
-            cardio.remaining = cardio.segs[cardio.idx].duration;
-            cardio.endAt = Date.now() + cardio.remaining * 1000;
-            cardio.lastSpoken = -1;
-            announceCardioSeg(cardio.segs[cardio.idx]);
-          } else {
-            const runData = buildRunDataObject(true);
-            stopCardio();
-            stopGpsTracking();
-            cardio.remaining = 0;
-            playCue('done');
-            const plan = DATA.cardioPlans.find(p => p.id === cardio.planId);
-            speak('Zone 2 session complete. Great work.');
-            const hrText = formatHrSummary();
-            openFinishModal({
-              type: 'cardio',
-              ref: plan.id,
-              title: `Zone 2 — ${plan.title}`,
-              summary: hrText ? `${plan.summary} · ${hrText}` : plan.summary,
-              hrSummary: getHrSummaryObject(),
-              runData
-            });
-          }
-          updateCardioDOM();
-          return;
-        }
-        cardio.remaining = left;
-        updateCardioDOM();
-      }, 200);
+      syncNativeWorkoutService('cardio', true);
+      cardio.intervalId = setInterval(tickCardio, 200);
     } else {
       cardio.remaining = Math.max(0, (cardio.endAt - Date.now()) / 1000);
       stopCardio();
@@ -3230,6 +3725,14 @@
         <label style="display:flex;align-items:center;gap:8px;margin-top:8px;font-size:12.5px;color:var(--text-soft);cursor:pointer;">
           <input type="checkbox" id="gpsTrackChk" ${state.settings.gpsTracking ? 'checked' : ''} />
           Auto GPS distance, pace &amp; km splits (no route coordinates saved)
+        </label>
+        <label style="display:flex;align-items:center;gap:8px;margin-top:8px;font-size:12.5px;color:var(--text-soft);cursor:pointer;">
+          <input type="checkbox" id="kmVoiceChk" ${state.settings.kmVoiceSummary ? 'checked' : ''} />
+          Spoken summary every 1 km (pace + HR zone)
+        </label>
+        <label style="display:flex;align-items:center;gap:8px;margin-top:8px;font-size:12.5px;color:var(--text-soft);cursor:pointer;">
+          <input type="checkbox" id="autoPauseChk" ${state.settings.autoPause ? 'checked' : ''} />
+          Auto-pause at traffic lights (resumes when you move)
         </label>
       </div>
 
@@ -3338,12 +3841,46 @@
       toast(e.target.checked ? 'HR Zone 2 voice alerts ON' : 'HR Zone 2 voice alerts OFF');
     });
 
+    const z2Hint = getZone2ProgressionHint(plan);
+    if (z2Hint) {
+      const cardHead = el.querySelector('.card');
+      if (cardHead) {
+        const hintDiv = document.createElement('div');
+        hintDiv.className = 'prog-hint';
+        hintDiv.style.marginTop = '10px';
+        hintDiv.style.display = 'flex';
+        hintDiv.style.alignItems = 'center';
+        hintDiv.style.justifyContent = 'space-between';
+        hintDiv.style.gap = '8px';
+        hintDiv.innerHTML = `<span>⬆️ ${z2Hint.cleanCount} clean Green run${z2Hint.cleanCount === 1 ? '' : 's'} — ready for <strong>${esc(z2Hint.nextPlan.label)}</strong>!</span><button class="btn primary sm" id="z2MoveUpBtn" style="min-height:30px;padding:4px 10px;">Move Up →</button>`;
+        const strip = cardHead.querySelector('#cardioStrip');
+        if (strip) cardHead.insertBefore(hintDiv, strip);
+        const mBtn = hintDiv.querySelector('#z2MoveUpBtn');
+        if (mBtn) mBtn.addEventListener('click', () => {
+          state.cardioPlanId = z2Hint.nextPlan.id;
+          saveState();
+          toast(`Moved up to ${z2Hint.nextPlan.label}!`);
+          renderCardio();
+        });
+      }
+    }
+
     el.querySelector('#gpsTrackChk').addEventListener('change', (e) => {
       state.settings.gpsTracking = e.target.checked;
       saveState();
       if (!e.target.checked) stopGpsTracking();
       updateCardioGpsDOM();
       toast(e.target.checked ? 'Auto GPS tracking ON' : 'Auto GPS tracking OFF');
+    });
+    el.querySelector('#kmVoiceChk').addEventListener('change', (e) => {
+      state.settings.kmVoiceSummary = e.target.checked;
+      saveState();
+      toast(e.target.checked ? 'Per-km voice summary ON' : 'Per-km voice summary OFF');
+    });
+    el.querySelector('#autoPauseChk').addEventListener('change', (e) => {
+      state.settings.autoPause = e.target.checked;
+      saveState();
+      toast(e.target.checked ? 'Traffic-light auto-pause ON' : 'Auto-pause OFF');
     });
 
     el.querySelector('#rhrInput').addEventListener('change', (e) => {
@@ -3368,10 +3905,10 @@
     const nextSeg = cardio.segs[cardio.idx + 1];
     const totalLeft = cardio.remaining + cardio.segs.slice(cardio.idx + 1).reduce((a, s) => a + s.duration, 0);
 
-    document.getElementById('cardioPhase').textContent = seg.label.toUpperCase();
+    document.getElementById('cardioPhase').textContent = cardio.autoPaused ? 'AUTO-PAUSED' : seg.label.toUpperCase();
     document.getElementById('cardioTime').textContent = fmtTime(cardio.remaining);
     document.getElementById('cardioNext').textContent = `Total left ${fmtTime(totalLeft)}${nextSeg ? ` · Next: ${nextSeg.phase.toUpperCase()}` : ''}`;
-    document.getElementById('cardioPlay').textContent = cardio.running ? 'Pause' : 'Start';
+    document.getElementById('cardioPlay').textContent = (cardio.running || cardio.autoPaused) ? 'Pause' : 'Start';
 
     const ring = document.getElementById('cardioRingFg');
     const ratio = Math.max(0, Math.min(1, cardio.remaining / seg.duration));
@@ -3654,11 +4191,13 @@
       <div class="section-head">
         <h3 class="section-title">Workout History</h3>
         <div style="display:flex;align-items:center;gap:8px;">
-          ${state.history.some(h => h.type === 'cardio') ? `<button class="cue-toggle" id="copyRecentRunsBtn" style="color:var(--sky);padding:0;">📋 Copy Last 5 Runs</button>` : ''}
-          <span class="section-meta">${state.history.length} entries</span>
+          <button class="cue-toggle" id="copyWeeklyReportBtn" style="color:var(--accent);padding:0;">📋 Week</button>
+          ${state.history.some(h => h.type === 'cardio') ? `<button class="cue-toggle" id="copyRecentRunsBtn" style="color:var(--sky);padding:0;">📋 5 Runs</button>` : ''}
+          <span class="section-meta">${state.history.length}</span>
         </div>
       </div>
       <div class="card">
+        ${buildMultiRunTrendSvg(state.history.filter(h => h.type === 'cardio'))}
         ${state.history.length === 0
           ? `<p class="muted">No logged sessions yet. Finish a mobility, gym, or Zone 2 session to track Green/Yellow/Red trends here.</p>`
           : state.history.slice(0, 25).map(h => {
@@ -3686,6 +4225,9 @@
               if (rd.elevGainM >= 10) chips.push(`<span class="run-chip">↗ ${rd.elevGainM}m</span>`);
               if (rd.rpe) chips.push(`<span class="run-chip">RPE ${rd.rpe}/10</span>`);
             }
+            if (h.nextDayCheckIn) {
+              chips.push(`<span class="run-chip ${h.nextDayCheckIn.traffic === 'green' ? 'good' : 'warn'}">24h: ${esc(h.nextDayCheckIn.traffic.toUpperCase())}</span>`);
+            }
             return `
             <div class="hist-item">
               <div style="min-width:0;flex:1;">
@@ -3693,7 +4235,12 @@
                 <div class="hist-meta">${new Date(h.dateISO).toLocaleString('en-SG', { dateStyle: 'medium', timeStyle: 'short' })} · ${esc(h.summary || '')}</div>
                 ${chips.length ? `<div class="run-chips">${chips.join('')}</div>` : ''}
                 ${h.note ? `<div class="hist-note">${esc(h.note)}</div>` : ''}
-                ${h.type === 'cardio' ? `<button class="hist-copy-btn" data-copy-run="${esc(h.id)}">📋 Copy Run Report</button>` : ''}
+                ${h.type === 'cardio' ? `
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                    ${h.runData ? `<button class="hist-copy-btn" data-chart-run="${esc(h.id)}">📊 Chart &amp; Splits</button>` : ''}
+                    <button class="hist-copy-btn" data-copy-run="${esc(h.id)}">📋 Copy Report</button>
+                  </div>
+                ` : ''}
               </div>
               <span class="badge ${h.traffic}">${h.traffic.toUpperCase()}</span>
             </div>
@@ -3702,11 +4249,37 @@
       </div>
 
       <div class="section-head">
+        <h3 class="section-title">Local Reminders</h3>
+      </div>
+      <div class="card">
+        ${getNative() ? `
+          <div class="reminder-row">
+            <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;cursor:pointer;">
+              <input type="checkbox" id="remMobChk" ${state.settings.reminders.mobEnabled ? 'checked' : ''} />
+              Daily Mobility (every day)
+            </label>
+            <input type="time" id="remMobTime" class="reminder-time" value="${esc(state.settings.reminders.mobTime || '08:00')}" />
+          </div>
+          <div class="reminder-row">
+            <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;cursor:pointer;">
+              <input type="checkbox" id="remDeskChk" ${state.settings.reminders.deskEnabled ? 'checked' : ''} />
+              2-Min Desk Reset (Mon–Fri)
+            </label>
+            <input type="time" id="remDeskTime" class="reminder-time" value="${esc(state.settings.reminders.deskTime || '15:00')}" />
+          </div>
+        ` : `<p class="muted">Scheduled local reminders work inside the SpineFit Android app (no cloud account required).</p>`}
+      </div>
+
+      <div class="section-head">
         <h3 class="section-title">Data &amp; Backup</h3>
       </div>
       <div class="card">
+        ${(state.history.length >= 3 && (!state.lastBackupAt || Date.now() - state.lastBackupAt > 30 * 86400 * 1000))
+          ? `<div class="backup-warn">💾 Friendly reminder: save a fresh backup to Google Drive or Files (${state.lastBackupAt ? `last backup ${new Date(state.lastBackupAt).toLocaleDateString('en-SG')}` : 'no backup yet'}).</div>`
+          : ''}
         <p class="muted" style="margin-bottom:10px;">All weights, settings, and logs stay 100% private on your Pixel 9a (offline-capable).</p>
         <div class="btn-row">
+          <button class="btn primary sm" id="shareBackupBtn">↗ Share Backup</button>
           <button class="btn secondary sm" id="exportBtn">Export JSON</button>
           <button class="btn secondary sm" id="importBtn">Import JSON</button>
           <button class="btn danger sm" id="clearDataBtn">Reset All Data</button>
@@ -3728,6 +4301,13 @@
       btn.addEventListener('click', () => { state.guideMode = btn.dataset.gm; saveState(); renderGuide(); });
     });
 
+    el.querySelectorAll('[data-chart-run]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const entry = state.history.find(x => x.id === btn.dataset.chartRun);
+        if (entry) openRunDetailModal(entry);
+      });
+    });
+
     el.querySelectorAll('[data-copy-run]').forEach(btn => {
       btn.addEventListener('click', async () => {
         const entry = state.history.find(x => x.id === btn.dataset.copyRun);
@@ -3736,6 +4316,14 @@
         toast(ok ? 'Run report copied — paste into chat!' : 'Could not copy to clipboard');
       });
     });
+
+    const copyWeekBtn = el.querySelector('#copyWeeklyReportBtn');
+    if (copyWeekBtn) {
+      copyWeekBtn.addEventListener('click', async () => {
+        const ok = await copyToClipboard(formatWeeklyReport());
+        toast(ok ? 'Weekly report copied — paste into chat!' : 'Could not copy to clipboard');
+      });
+    }
 
     const copyRecentBtn = el.querySelector('#copyRecentRunsBtn');
     if (copyRecentBtn) {
@@ -3748,7 +4336,59 @@
       });
     }
 
+    const remMobChk = el.querySelector('#remMobChk');
+    if (remMobChk) {
+      const saveAndSyncReminders = () => {
+        const r = state.settings.reminders;
+        r.mobEnabled = el.querySelector('#remMobChk').checked;
+        r.mobTime = el.querySelector('#remMobTime').value || '08:00';
+        r.deskEnabled = el.querySelector('#remDeskChk').checked;
+        r.deskTime = el.querySelector('#remDeskTime').value || '15:00';
+        saveState();
+        const [mh, mm] = r.mobTime.split(':').map(x => parseInt(x, 10) || 0);
+        const [dh, dm] = r.deskTime.split(':').map(x => parseInt(x, 10) || 0);
+        const n = getNative();
+        if (n && typeof n.setReminders === 'function') {
+          n.setReminders(r.mobEnabled, mh, mm, r.deskEnabled, dh, dm);
+        }
+        toast('Reminders updated');
+      };
+      el.querySelector('#remMobChk').addEventListener('change', saveAndSyncReminders);
+      el.querySelector('#remMobTime').addEventListener('change', saveAndSyncReminders);
+      el.querySelector('#remDeskChk').addEventListener('change', saveAndSyncReminders);
+      el.querySelector('#remDeskTime').addEventListener('change', saveAndSyncReminders);
+    }
+
+    el.querySelector('#shareBackupBtn').addEventListener('click', async () => {
+      const filename = `spinefit-backup-${todayKey()}.json`;
+      const content = JSON.stringify(state, null, 2);
+      state.lastBackupAt = Date.now();
+      saveState();
+      const n = getNative();
+      if (n && typeof n.shareJsonBackup === 'function') {
+        const ok = n.shareJsonBackup(filename, content);
+        if (ok) { toast('Choose Drive / Files to save backup'); return; }
+      }
+      if (navigator.share) {
+        try {
+          const file = new File([content], filename, { type: 'application/json' });
+          await navigator.share({ title: 'SpineFit Backup', files: [file] });
+          return;
+        } catch {}
+      }
+      const blob = new Blob([content], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(url);
+      toast('Backup downloaded');
+    });
+
     el.querySelector('#exportBtn').addEventListener('click', () => {
+      state.lastBackupAt = Date.now();
+      saveState();
       const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
