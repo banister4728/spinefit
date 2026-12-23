@@ -562,28 +562,28 @@ window.SPINEFIT_DATA = {
     B: {
       id: 'B',
       title: 'Full Body B',
-      subtitle: 'Split Squat · Lat Pulldown · Incline Press · Side Plank',
+      subtitle: 'Leg Press · Lat Pulldown · Incline Press · Side Plank',
       rpeTarget: 'RPE 6–7 (leave 3–4 reps in tank)',
       exercises: [
         {
-          id: 'b_rev_lunge',
-          movekitId: '53',
-          name: 'Supported Reverse Lunge',
-          detail: 'Or Split Squat · hold rack/bench or DBs',
+          id: 'a_leg_press', // same ID as Day A so weights, notes and history are shared
+          movekitId: '312',
+          name: 'Leg Press',
+          detail: 'Feet mid–high on pad',
           sets: 3,
-          repRange: '8–10 / leg',
-          repMin: 8,
-          repMax: 10,
-          defaultRest: 75,
+          repRange: '10–12',
+          repMin: 10,
+          repMax: 12,
+          defaultRest: 90,
           rpe: '6–7',
           defaultWeight: '',
           cues: [
-            'Start light (even bodyweight + hand support on a rack at first).',
-            'Step back softly, keep torso tall and gently braced.',
-            'Drive through the full front foot to return smoothly.',
-            'Notice comfort on both sides — keep range smooth and pain-free.'
+            'Place feet shoulder-width, mid-to-high on the footplate.',
+            'Lower smoothly and STOP before your tailbone curls off the seat pad.',
+            'Rest head lightly on pad; keep neck neutral and jaw relaxed.',
+            'Exhale smoothly as you press — avoid straining/holding breath.'
           ],
-          avoid: 'Do NOT slam the back knee down or tip chest forward into rounding.'
+          avoid: 'Do NOT let pelvis tuck under ("butt wink") — that rounds your lower back under load.'
         },
         {
           id: 'b_lat_pd',
