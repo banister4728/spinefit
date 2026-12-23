@@ -627,8 +627,8 @@ window.SPINEFIT_DATA = {
         {
           id: 'b_hip_thrust',
           movekitId: '311',
-          name: 'Glute Bridge / Hip Thrust',
-          detail: 'Bench or machine',
+          name: 'Hip Thrust Machine',
+          detail: 'Upper back on pad · belt or pad across hips',
           sets: 3,
           repRange: '12',
           repMin: 12,
@@ -637,11 +637,12 @@ window.SPINEFIT_DATA = {
           rpe: '6–7',
           defaultWeight: '',
           cues: [
-            'Tuck chin gently forward (eyes looking ahead, NOT up at ceiling).',
-            'Drive through heels and squeeze glutes at the top.',
-            'STOP at a straight shoulder–hip–knee line.'
+            'Set the pad just below your shoulder blades; belt or pad sits across your hips, not your stomach.',
+            'Feet flat about hip-width, shins close to vertical at the top.',
+            'Keep chin lightly tucked and eyes forward — do NOT press your head back into the pad.',
+            'Drive through heels, squeeze glutes, and STOP at a straight shoulder–hip–knee line.'
           ],
-          avoid: 'Do NOT push hips past neutral and arch your lower back.'
+          avoid: 'Do NOT push hips past straight or arch your lower back. Switch to floor bridges if your neck feels strained.'
         },
         {
           id: 'b_face_pull',
