@@ -415,21 +415,17 @@ window.SPINEFIT_DATA = {
           name: 'Slow Jog to Gym',
           region: 'Cardio Primer · Outdoors',
           sets: 1,
-          duration: 300,
+          duration: 0,
           rest: 0,
           sides: 'single',
-          noFullCountdown: true,
+          manual: true, // spoken once, no timer; user taps Finish
           repNote: '5 min easy Zone 2 jog',
           cues: [
             'Short, soft steps — tall relaxed posture, eyes looking ahead.',
             'Conversational pace just to warm up before lifting.'
           ],
           avoid: 'Switch to a brisk walk right away if your shin/ankle tingles.',
-          voiceStart: 'Head out for an easy five-minute slow jog to the gym. Short, soft steps.',
-          pacing: {
-            type: 'hold',
-            midText: 'Halfway. About two and a half minutes to the gym.'
-          }
+          voiceStart: 'Last step. Easy five-minute slow jog to the gym. Short, soft steps. Tap finish when you are ready.'
         }
       ]
     }

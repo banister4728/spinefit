@@ -7,7 +7,7 @@
   const MK_MAP = Object.create(null);
   MK_DB.forEach(e => { MK_MAP[String(e.id)] = e; });
   const FEDB = window.FEDB_DATA || { cdnBase: '', sf: {}, mk: {} };
-  const APP_VERSION = 'v1.23.2';
+  const APP_VERSION = 'v1.23.3';
   const STORE_KEY = 'spinefit_state_v1';
   const RING_CIRCUM = 2 * Math.PI * 96; // 603.19
   function getNative() {
@@ -629,14 +629,14 @@
       <button class="action-row" data-launch="mobility:daily">
         <div>
           <div class="ar-title">Daily Mobility &amp; Relief</div>
-          <div class="ar-sub">9 voice-paced moves · ~${routineMinutes('daily')} min · neck, thoracic, hips</div>
+          <div class="ar-sub">${DATA.mobilityRoutines.daily.exercises.length} voice-paced moves · ~${routineMinutes('daily')} min · neck, thoracic, hips</div>
         </div>
         <span class="badge ${todayMobDone ? 'green' : 'teal'}">${todayMobDone ? 'Done ✓' : 'Start'}</span>
       </button>
       <button class="action-row" data-launch="mobility:warmup">
         <div>
           <div class="ar-title">Home Warm-Up + Jog to Gym</div>
-          <div class="ar-sub">4 moves at home · 5-min slow jog to the gym</div>
+          <div class="ar-sub">4 moves at home · then easy 5-min jog to the gym</div>
         </div>
         <span class="badge sky">${routineMinutes('warmup')} min</span>
       </button>
@@ -778,9 +778,32 @@
     if (step.kind === 'rest') return step.duration > 5;
     if (step.kind === 'work') {
       const isHold = !step.ex.pacing || step.ex.pacing.type !== 'reps';
-      return isHold && !step.ex.noFullCountdown && step.duration > 5;
+      return isHold && !step.ex.manual && step.duration > 5;
     }
     return false;
+  }
+
+  // Manual steps (the jog to the gym) are announced once and wait for the user to tap Finish
+  function isManualMobStep(step) {
+    return !!step && step.kind === 'work' && !!step.ex.manual;
+  }
+
+  function finishManualMob() {
+    cancelSpeech();
+    const mode = mob.mode;
+    const routine = DATA.mobilityRoutines[mode];
+    openFinishModal({
+      type: 'mobility',
+      ref: mode,
+      title: routine.title,
+      summary: `${routine.exercises.length} moves completed`,
+      onSaved: () => {
+        if (mob.mode !== mode) return;
+        mob.mode = null; // reload from the first move next time
+        ensureMobLoaded(mode);
+        updateMobDOM();
+      }
+    });
   }
 
   function speakMobBlocking(text) {
@@ -826,6 +849,8 @@
           steps.push({ exIdx, setIdx: s, side: ex.sets > 1 ? `Set ${s}/${ex.sets}` : 'Single set', kind: 'work', duration: ex.duration, label: ex.name, ex });
         }
         const isLast = (exIdx === routine.exercises.length - 1 && s === ex.sets);
+        const nextIsManual = s === ex.sets && !isLast && routine.exercises[exIdx + 1].manual;
+        if (nextIsManual) continue; // go straight to the announcement, no rest countdown
         if (!isLast && ex.rest > 0) {
           const nextEx = s < ex.sets ? ex : routine.exercises[exIdx + 1];
           const nextName = s < ex.sets ? `Next: ${ex.name} (Set ${s + 1})` : `Next: ${nextEx.name}`;
@@ -944,6 +969,16 @@
     mob.fullCountdownActive = false;
     mob.speechBusy = false;
     mob.speechGen++;
+    if (isManualMobStep(step)) {
+      stopMobTimer();
+      mob.paceLabel = 'LAST STEP · TAP FINISH WHEN READY';
+      mob.paceTone = 'relax';
+      if (announce) {
+        playCue('done');
+        speak(step.ex.voiceStart);
+      }
+      return;
+    }
     if (step.kind === 'work') {
       if (announce) {
         playCue('switch');
@@ -975,6 +1010,10 @@
   }
 
   function toggleMobRun() {
+    if (isManualMobStep(mob.steps[mob.idx])) {
+      finishManualMob();
+      return;
+    }
     ensureAudio();
     updateWakeLock();
     if (!mob.running) {
@@ -1227,6 +1266,7 @@
       }
     });
     el.querySelector('#mobPlus10').addEventListener('click', () => {
+      if (isManualMobStep(mob.steps[mob.idx])) return;
       mob.remaining += 10;
       if (mob.running) mob.endAt += 10000;
       updateMobDOM();
@@ -1274,6 +1314,13 @@
     document.getElementById('mobTime').textContent = fmtTime(mob.remaining);
     document.getElementById('mobSide').textContent = step.kind === 'work' ? `${step.side} · ${ex.repNote}` : step.side;
     document.getElementById('mobPlay').textContent = mob.running ? 'Pause' : 'Start';
+    if (isManualMobStep(step)) {
+      document.getElementById('mobPhase').textContent = 'LAST STEP';
+      document.getElementById('mobTime').textContent = 'Jog';
+      document.getElementById('mobSide').textContent = ex.repNote;
+      document.getElementById('mobPlay').textContent = 'Finish';
+      if (!mob.paceLabel) mob.paceLabel = 'LAST STEP · TAP FINISH WHEN READY';
+    }
 
     const banner = document.getElementById('mobPaceBanner');
     if (banner) {
@@ -1290,7 +1337,7 @@
     }
 
     const ring = document.getElementById('mobRingFg');
-    const ratio = Math.max(0, Math.min(1, mob.remaining / step.duration));
+    const ratio = Math.max(0, Math.min(1, step.duration > 0 ? mob.remaining / step.duration : 1));
     ring.style.strokeDasharray = RING_CIRCUM.toFixed(2);
     ring.style.strokeDashoffset = (RING_CIRCUM * (1 - ratio)).toFixed(2);
     ring.className.baseVal = `ring-fg ${step.kind === 'rest' ? 'phase-rest' : step.kind === 'prep' ? 'phase-prep' : ''}`;
@@ -1312,7 +1359,7 @@
     qEl.innerHTML = routine.exercises.map((item, i) => {
       const status = i < step.exIdx ? 'done' : (i === step.exIdx ? 'current' : '');
       const paceTag = item.pacing && item.pacing.type === 'reps' ? ` · ${item.pacing.count} ${item.pacing.unit || 'reps'} paced` : ' · hold';
-      const totalSets = `${item.sets}×${item.duration}s${item.sides === 'both' ? '/side' : ''}${paceTag}`;
+      const totalSets = item.manual ? 'no timer' : `${item.sets}×${item.duration}s${item.sides === 'both' ? '/side' : ''}${paceTag}`;
       return `<div class="queue-item ${status}" data-jump-ex="${i}">
         <div class="qi-num">${status === 'done' ? '✓' : i + 1}</div>
         <div class="qi-body">
