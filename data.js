@@ -562,28 +562,28 @@ window.SPINEFIT_DATA = {
     B: {
       id: 'B',
       title: 'Full Body B',
-      subtitle: 'Leg Press · Lat Pulldown · Incline Press · Side Plank',
+      subtitle: 'Single-Leg Press · Lat Pulldown · Incline Press · Side Plank',
       rpeTarget: 'RPE 6–7 (leave 3–4 reps in tank)',
       exercises: [
         {
-          id: 'a_leg_press', // same ID as Day A so weights, notes and history are shared
+          id: 'b_sl_leg_press',
           movekitId: '312',
-          name: 'Leg Press',
-          detail: 'Feet mid–high on pad',
+          name: 'Single-Leg Leg Press',
+          detail: 'One foot mid–high, in line with hip · start ~1/3 of two-leg weight',
           sets: 3,
-          repRange: '10–12',
-          repMin: 10,
-          repMax: 12,
+          repRange: '8–10 / leg',
+          repMin: 8,
+          repMax: 10,
           defaultRest: 90,
           rpe: '6–7',
           defaultWeight: '',
           cues: [
-            'Place feet shoulder-width, mid-to-high on the footplate.',
-            'Lower smoothly and STOP before your tailbone curls off the seat pad.',
-            'Rest head lightly on pad; keep neck neutral and jaw relaxed.',
-            'Exhale smoothly as you press — avoid straining/holding breath.'
+            'Place one foot mid-to-high on the plate, in line with your hip (not in the centre).',
+            'Rest the other foot on the floor or frame, clear of the moving plate.',
+            'Keep both hips flat on the seat; go a little shallower than with two legs.',
+            'Start with your weaker leg, match reps on the other side, and exhale as you press.'
           ],
-          avoid: 'Do NOT let pelvis tuck under ("butt wink") — that rounds your lower back under load.'
+          avoid: 'Do NOT let your hips twist, lift or curl off the seat — lower the weight or shorten the range.'
         },
         {
           id: 'b_lat_pd',
