@@ -11,3 +11,5 @@ android/capacitor-cordova-android-plugins/build/
 *.keystore
 *.jks
 .DS_Store
+.venv/
+tmp/
