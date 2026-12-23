@@ -7,7 +7,7 @@
   const MK_MAP = Object.create(null);
   MK_DB.forEach(e => { MK_MAP[String(e.id)] = e; });
   const FEDB = window.FEDB_DATA || { cdnBase: '', sf: {}, mk: {} };
-  const APP_VERSION = 'v1.23.0';
+  const APP_VERSION = 'v1.23.1';
   const STORE_KEY = 'spinefit_state_v1';
   const RING_CIRCUM = 2 * Math.PI * 96; // 603.19
   function getNative() {
@@ -329,6 +329,26 @@
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   }
 
+  // Timestamps are stored in UTC; convert to the local calendar day before comparing
+  function localDateKey(iso) {
+    return todayKey(new Date(iso));
+  }
+
+  // Returns true only for data shaped like a SpineFit backup, so a wrong file can't replace saved logs
+  function isValidBackup(b) {
+    const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+    if (!isObj(b) || !isObj(b.settings) || !Array.isArray(b.history)) return false;
+    if (!b.history.every(h => isObj(h) && typeof h.type === 'string' &&
+      typeof h.dateISO === 'string' && Number.isFinite(Date.parse(h.dateISO)))) return false;
+    const maps = ['expandedCues', 'expandedNotes', 'lastWeights', 'lastReps', 'progressionReady',
+      'exerciseNotes', 'exerciseHistory', 'customGymExercises', 'activeGymSession', 'activeGymSessionNotes'];
+    if (!maps.every(k => b[k] === undefined || isObj(b[k]))) return false;
+    if (!Object.values(b.exerciseHistory || {}).every(Array.isArray)) return false;
+    if (b.gymDay !== undefined && !['A', 'B', 'C'].includes(b.gymDay)) return false;
+    if (b.mobilityMode !== undefined && !DATA.mobilityRoutines[b.mobilityMode]) return false;
+    return b.activeTab === undefined || ['today', 'mobility', 'gym', 'cardio', 'guide'].includes(b.activeTab);
+  }
+
   function esc(str) {
     return String(str ?? '').replace(/[&<>"']/g, c => ({
       '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -345,9 +365,9 @@
   }
 
   function calcZone2() {
-    const age = Number(state.settings.age) || 48;
+    const age = Number(state.settings.age) || DATA.profile.defaultAge;
     const rhr = Number(state.settings.restingHR) || 0;
-    const maxHR = Math.round(208 - 0.7 * age); // Tanaka formula (~174 at age 48)
+    const maxHR = Math.round(208 - 0.7 * age); // Tanaka formula
     if (rhr >= 35 && rhr <= 110) {
       const hrr = maxHR - rhr;
       return {
@@ -443,7 +463,7 @@
     const thisWeek = state.history.filter(h => new Date(h.dateISO) >= monday);
     const gymCount = thisWeek.filter(h => h.type === 'gym').length;
     const cardioCount = thisWeek.filter(h => h.type === 'cardio').length;
-    const mobDays = new Set(thisWeek.filter(h => h.type === 'mobility').map(h => h.dateISO.slice(0, 10))).size;
+    const mobDays = new Set(thisWeek.filter(h => h.type === 'mobility').map(h => localDateKey(h.dateISO))).size;
     const longRunDoneThisWeek = thisWeek.some(h =>
       h.type === 'cardio' && (
         isLongRunPlanId(h.ref) ||
@@ -451,7 +471,7 @@
       )
     );
 
-    const doneDates = new Set(state.history.map(h => h.dateISO.slice(0, 10)));
+    const doneDates = new Set(state.history.map(h => localDateKey(h.dateISO)));
     return { gymCount, cardioCount, mobDays, longRunDoneThisWeek, doneDates };
   }
 
@@ -461,7 +481,7 @@
     const todaySched = DATA.weeklySchedule.find(s => s.day === dow) || DATA.weeklySchedule[0];
     const stats = getWeekStats();
     const todayStr = todayKey();
-    const todayMobDone = state.history.some(h => h.type === 'mobility' && h.dateISO.slice(0, 10) === todayStr);
+    const todayMobDone = state.history.some(h => h.type === 'mobility' && localDateKey(h.dateISO) === todayStr);
     const z2 = calcZone2();
     const weekPlan = DATA.cardioPlans.find(p => p.id === state.cardioWeekId) || DATA.cardioPlans[0];
     const inLongRunPhase = isLongRunPlanId(weekPlan.id);
@@ -543,7 +563,7 @@
     const pendingMorning = state.history.find(h => {
       if (h.type !== 'gym' && h.type !== 'cardio') return false;
       if (h.nextDayCheckIn || h.nextDayDismissed) return false;
-      if (h.dateISO.slice(0, 10) === todayStr) return false;
+      if (localDateKey(h.dateISO) === todayStr) return false;
       const ageHrs = (Date.now() - new Date(h.dateISO).getTime()) / 3600000;
       return ageHrs >= 6 && ageHrs <= 40;
     });
@@ -553,7 +573,7 @@
         <div class="morning-head">
           <div>
             <div class="hero-eyebrow" style="color:var(--yellow);margin-bottom:2px;">24-Hour Spine Check-In</div>
-            <div style="font-size:13.5px;font-weight:700;">How did your back &amp; right shin wake up after ${esc(pendingMorning.title)}?</div>
+            <div style="font-size:13.5px;font-weight:700;">How did your back &amp; legs wake up after ${esc(pendingMorning.title)}?</div>
           </div>
           <button class="ex-hist-del" id="morningDismiss" aria-label="Dismiss check-in">✕</button>
         </div>
@@ -2949,7 +2969,7 @@
         low: z2.low,
         high: z2.high,
         rhr: Number(state.settings.restingHR) || 0,
-        age: Number(state.settings.age) || 48
+        age: Number(state.settings.age) || DATA.profile.defaultAge
       },
       hr: hrBlock,
       kmSplits,
@@ -3924,7 +3944,7 @@
       state.cardioPlanId = 'yellow';
       saveState();
       playCue('walk');
-      speak('Switching to easy walk. Check your right shin and ankle.');
+      speak('Switching to easy walk. Check your shins and ankles.');
       toast('Switched to Low-Impact Walk Swap');
       renderCardio();
     });
@@ -3998,7 +4018,7 @@
       renderCardio();
     });
     el.querySelector('#ageInput').addEventListener('change', (e) => {
-      state.settings.age = Math.max(18, Math.min(90, Number(e.target.value) || 48));
+      state.settings.age = Math.max(18, Math.min(90, Number(e.target.value) || DATA.profile.defaultAge));
       saveState();
       renderCardio();
     });
@@ -4092,7 +4112,7 @@
     ` : '';
 
     body.innerHTML = `
-      ${caution ? `<div class="avoid-line" style="margin-bottom:10px;">⚠️ <strong>Spine Caution (C3–C7 / L4–5):</strong> This movement pattern often loads or twists sensitive spine segments. Check with your doctor/physio before adding.</div>` : ''}
+      ${caution ? `<div class="avoid-line" style="margin-bottom:10px;">⚠️ <strong>Spine Caution:</strong> This movement pattern often loads or twists sensitive spine segments. Check with your doctor/physio before adding.</div>` : ''}
       ${photoHtml}
       ${sfCuesHtml}
       ${mkMetaHtml}
@@ -4290,9 +4310,9 @@
 
       <div class="card">
         <div class="hero-eyebrow" style="color:var(--red);">Movements to Skip (For Now)</div>
-        <div class="small" style="font-weight:700;margin:6px 0 4px;">Neck (C3–C7):</div>
+        <div class="small" style="font-weight:700;margin:6px 0 4px;">Neck:</div>
         <ul class="cue-list">${DATA.safety.skipNeck.map(i => `<li>${esc(i)}</li>`).join('')}</ul>
-        <div class="small" style="font-weight:700;margin:10px 0 4px;">Lower Back (L4–5 &amp; L3–4):</div>
+        <div class="small" style="font-weight:700;margin:10px 0 4px;">Lower Back:</div>
         <ul class="cue-list">${DATA.safety.skipBack.map(i => `<li>${esc(i)}</li>`).join('')}</ul>
         <div class="avoid-line" style="margin-top:10px;">🚨 ${esc(DATA.safety.redFlags)}</div>
       </div>
@@ -4512,17 +4532,23 @@
     el.querySelector('#importFile').addEventListener('change', (e) => {
       const f = e.target.files[0];
       if (!f) return;
+      e.target.value = ''; // allow picking the same file again
       const reader = new FileReader();
       reader.onload = () => {
         try {
           const parsed = JSON.parse(reader.result);
+          if (!isValidBackup(parsed)) {
+            toast('Not a valid SpineFit backup — nothing changed');
+            return;
+          }
+          if (!confirm(`Replace current data (${state.history.length} logged sessions) with this backup (${parsed.history.length} sessions)?`)) return;
           localStorage.setItem(STORE_KEY, JSON.stringify(parsed));
           state = loadState();
           syncTopbarIcons();
           renderGuide();
           toast('Backup restored!');
         } catch {
-          toast('Invalid backup file');
+          toast('Could not restore backup — nothing changed');
         }
       };
       reader.readAsText(f);

@@ -1,7 +1,7 @@
 {
   "name": "SpineFit — Neck & Back Companion",
   "short_name": "SpineFit",
-  "description": "Spine-friendly daily mobility, strength training, and Zone 2 run-walk companion tailored for C3–C7 and L4–5 care.",
+  "description": "Spine-friendly daily mobility, strength training, and Zone 2 run-walk companion for neck and lower back care.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",

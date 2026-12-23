@@ -47,7 +47,7 @@ public class ReminderReceiver extends BroadcastReceiver {
                     context,
                     REQ_DESK,
                     "2-Min Desk Reset",
-                    "Quick chin tucks, shoulder rolls & shoulder-drop breathing for C3–C7 relief."
+                    "Quick chin tucks, shoulder rolls & shoulder-drop breathing for neck relief."
             );
         }
 

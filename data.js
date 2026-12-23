@@ -4,9 +4,9 @@
 
 window.SPINEFIT_DATA = {
   profile: {
-    defaultAge: 48,
-    defaultRestingHR: 65,
-    focusSummary: 'C3–C7 neck & L4–5 lower back'
+    defaultAge: 40,
+    defaultRestingHR: 60,
+    focusSummary: 'Neck & lower back'
   },
 
   weeklySchedule: [
@@ -29,7 +29,7 @@ window.SPINEFIT_DATA = {
           id: 'mob_chin_tuck',
           movekitId: '520',
           name: 'Gentle Chin Tucks',
-          region: 'Neck (C3–C7) · Standing / Seated',
+          region: 'Neck · Standing / Seated',
           sets: 2,
           duration: 40,
           rest: 10,
@@ -159,7 +159,7 @@ window.SPINEFIT_DATA = {
           id: 'mob_hip_flexor',
           movekitId: '482',
           name: 'Half-Kneeling Hip Flexor Stretch',
-          region: 'Hips (L4–5 Relief) · Kneeling',
+          region: 'Hips (Lower Back Relief) · Kneeling',
           sets: 2,
           duration: 35,
           rest: 12,
@@ -192,7 +192,7 @@ window.SPINEFIT_DATA = {
             'Keep knees glued together so your lower back stays quiet.',
             'Open top arm smoothly toward the floor behind you, eyes following your hand.'
           ],
-          avoid: 'Do NOT let the top knee lift and twist L4–5.',
+          avoid: 'Do NOT let the top knee lift and twist your lower back.',
           voiceStart: 'Roll onto your side for open books. Keep knees stacked. Six slow reps.',
           pacing: {
             type: 'reps',
@@ -236,7 +236,7 @@ window.SPINEFIT_DATA = {
           sides: 'both',
           repNote: '30s gentle hold each side',
           cues: [
-            'Stay flat on your back (head on floor or thin pillow) to protect L4–5.',
+            'Stay flat on your back (head on floor or thin pillow) to protect your lower back.',
             'Interlace hands behind the back of your thigh (not behind knee or calf), thigh near 90°.',
             'Slowly straighten your lower leg toward the ceiling until you feel a mild 2–3/10 hamstring stretch.',
             'Keep tailbone resting down and shoulders relaxed.'
@@ -394,7 +394,7 @@ window.SPINEFIT_DATA = {
             'Roll onto your side with knees bent and stacked together.',
             'Rotate only the upper back; keep lower back quiet.'
           ],
-          avoid: 'Do NOT let top knee lift and twist L4–5.',
+          avoid: 'Do NOT let top knee lift and twist your lower back.',
           voiceStart: 'Roll onto your side. Six open books per side.',
           pacing: {
             type: 'reps',
@@ -446,7 +446,7 @@ window.SPINEFIT_DATA = {
             'Short, soft steps — tall relaxed posture, eyes looking ahead.',
             'Conversational pace just to warm up before lifting.'
           ],
-          avoid: 'Switch to a brisk walk right away if your right shin/ankle tingles.',
+          avoid: 'Switch to a brisk walk right away if your shin/ankle tingles.',
           voiceStart: 'Head out for an easy five-minute slow jog to the gym. Short, soft steps.',
           pacing: {
             type: 'hold',
@@ -482,7 +482,7 @@ window.SPINEFIT_DATA = {
             'Rest head lightly on pad; keep neck neutral and jaw relaxed.',
             'Exhale smoothly as you press — avoid straining/holding breath.'
           ],
-          avoid: 'Do NOT let pelvis tuck under ("butt wink") — that rounds L4–5 under load.'
+          avoid: 'Do NOT let pelvis tuck under ("butt wink") — that rounds your lower back under load.'
         },
         {
           id: 'a_cs_row',
@@ -497,7 +497,7 @@ window.SPINEFIT_DATA = {
           rpe: '6–7',
           defaultWeight: '',
           cues: [
-            'Let the chest pad fully support your torso so L4–5 rests.',
+            'Let the chest pad fully support your torso so your lower back rests.',
             'Keep gaze forward/slightly down in line with spine (long neck).',
             'Pull elbows back toward ribs; pause 1 second squeezing shoulder blades.',
             'Lower smoothly for 2–3 seconds.'
@@ -581,7 +581,7 @@ window.SPINEFIT_DATA = {
             'Reach opposite arm & leg LONG (not high!) — imagine balancing a cup on your lower back.',
             'Hold 3 seconds, return cleanly, keep eyes looking down between hands.'
           ],
-          avoid: 'Do NOT lift leg too high and sag/arch L4–5, and don’t look up.'
+          avoid: 'Do NOT lift leg too high and sag/arch your lower back, and don’t look up.'
         }
       ]
     },
@@ -607,7 +607,7 @@ window.SPINEFIT_DATA = {
             'Start light (even bodyweight + hand support on a rack at first).',
             'Step back softly, keep torso tall and gently braced.',
             'Drive through the full front foot to return smoothly.',
-            'Notice right-side comfort — keep range smooth and pain-free.'
+            'Notice comfort on both sides — keep range smooth and pain-free.'
           ],
           avoid: 'Do NOT slam the back knee down or tip chest forward into rounding.'
         },
@@ -648,7 +648,7 @@ window.SPINEFIT_DATA = {
             'Ribs stay calm over hips; keep shoulders dropped down away from ears.',
             'Press smoothly forward-and-up with a controlled 2–3s return.'
           ],
-          avoid: 'Avoid arching L3–5 off the pad or craning your chin forward/up.'
+          avoid: 'Avoid arching your lower back off the pad or craning your chin forward/up.'
         },
         {
           id: 'b_hip_thrust',
@@ -667,7 +667,7 @@ window.SPINEFIT_DATA = {
             'Drive through heels and squeeze glutes at the top.',
             'STOP at a straight shoulder–hip–knee line.'
           ],
-          avoid: 'Do NOT push hips past neutral and arch L3–5.'
+          avoid: 'Do NOT push hips past neutral and arch your lower back.'
         },
         {
           id: 'b_face_pull',
@@ -753,7 +753,7 @@ window.SPINEFIT_DATA = {
             'Pull handle to lower ribs while drawing shoulder blades back and down.',
             'Torso stays completely still — zero rocking!'
           ],
-          avoid: 'Do NOT lean forward to round L4–5 or whip backwards with momentum.'
+          avoid: 'Do NOT lean forward to round your lower back or whip backwards with momentum.'
         },
         {
           id: 'c_chest_press',
@@ -918,7 +918,7 @@ window.SPINEFIT_DATA = {
       shortLabel: 'Wk 11',
       title: '40-Min Long Run (~6–6.5K)',
       summary: '5m WU · 40m easy jog · 5m CD · 50 min',
-      segments: buildContinuous(300, 2400, 300, 'Relaxed shoulders, light cadence. Optional 30–60s walk break at 20 min to unload L4–5.')
+      segments: buildContinuous(300, 2400, 300, 'Relaxed shoulders, light cadence. Optional 30–60s walk break at 20 min to unload your lower back.')
     },
     {
       id: 'w12',
@@ -936,7 +936,7 @@ window.SPINEFIT_DATA = {
       shortLabel: 'Wk 13 ↻',
       title: '35-Min Recovery Week (~5.5K)',
       summary: '5m WU · 35m easy jog · 5m CD · 45 min (deload)',
-      segments: buildContinuous(300, 2100, 300, 'Intentional recovery week — lets tendons and L4–5 absorb your mileage before pushing to 10K.')
+      segments: buildContinuous(300, 2100, 300, 'Intentional recovery week — lets tendons and lower back absorb your mileage before pushing to 10K.')
     },
     {
       id: 'w14',
@@ -974,7 +974,7 @@ window.SPINEFIT_DATA = {
       summary: '5m easy · 30m steady incline walk / elliptical · 5m cool-down · 40 min',
       segments: [
         { phase: 'warmup', label: 'Easy Start', duration: 300, cue: 'Keep handlebars high if cycling so neck stays neutral.' },
-        { phase: 'walk', label: 'Steady Zone 2 Effort', duration: 1800, cue: 'Zero impact on L4–5. Conversational breathing.' },
+        { phase: 'walk', label: 'Steady Zone 2 Effort', duration: 1800, cue: 'Zero impact on your lower back. Conversational breathing.' },
         { phase: 'cooldown', label: 'Easy Cool-Down', duration: 300, cue: 'Slow down smoothly and check how lower back feels.' }
       ]
     }
@@ -983,20 +983,20 @@ window.SPINEFIT_DATA = {
   cardioProgression: {
     structure: "Run 2–3× a week. Weeks 1–8: follow that week's timer on all runs. Weeks 9–16: do 1 long run (that week's timer) + 1–2 easy 30-min runs (Week 9). Week 13 is a lighter breather week.",
     fastTrack: [
-      'Back & right leg felt totally fine during the run and the next morning.',
+      'Back & legs felt totally fine during the run and the next morning.',
       'Heart rate stayed in Zone 2 easily.',
       'You finished feeling "I could easily keep going".',
       'All 3 YES → move to the next step after 1 week instead of 2. From Week 9 onward, go 1 week at a time.'
     ],
-    holdOrBack: 'Extra stiffness or HR kept spiking → repeat the same week. Any right shin/ankle tingling → drop to a walk right away.',
+    holdOrBack: 'Extra stiffness or HR kept spiking → repeat the same week. Any shin/ankle tingling → drop to a walk right away.',
     missedDays: 'Missed a run? Skip it (never double up). Missed Sat Long Run? Shift it to Sun or Tue. Missed 7+ days? Repeat the same week.'
   },
 
   jogTips: [
-    'Short, light cadence beats long heavy heel strikes (less L4–5 impact).',
+    'Short, light cadence beats long heavy heel strikes (less lower back impact).',
     'Look 10–15 m ahead — avoid constantly looking down at your watch/phone.',
     'Favor treadmill, track, or park paths over hard concrete early on.',
-    'If right shin/ankle starts tingling, switch to an easy walk immediately.'
+    'If shin/ankle starts tingling, switch to an easy walk immediately.'
   ],
 
   safety: {
@@ -1014,7 +1014,7 @@ window.SPINEFIT_DATA = {
       {
         level: 'red',
         title: 'RED — Stop That Move',
-        desc: 'Tingling, numbness, or zinging pain spreading further DOWN your right shin/ankle (or into either arm). Stop that exercise immediately.'
+        desc: 'Tingling, numbness, or zinging pain spreading further DOWN your shin/ankle (or into either arm). Stop that exercise immediately.'
       }
     ],
     skipNeck: [
@@ -1053,7 +1053,7 @@ function buildIntervals(warmupSec, rounds, jogSec, walkSec, cooldownSec) {
         duration: walkSec,
         round: i,
         rounds,
-        cue: 'Shake shoulders loose, nasal breathing, check right shin/ankle.'
+        cue: 'Shake shoulders loose, nasal breathing, check shin/ankle.'
       });
     }
   }
