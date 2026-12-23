@@ -16,14 +16,14 @@ window.SPINEFIT_DATA = {
     { day: 4, short: 'Thu', label: 'Zone 2 Run / Walk', type: 'cardio', ref: 'current', mins: '35–65 min', note: 'Drop to walk if tingling' },
     { day: 5, short: 'Fri', label: 'Gym — Full Body C', type: 'gym', ref: 'C', mins: '50–60 min', note: 'Plus Daily Mobility' },
     { day: 6, short: 'Sat', label: 'Optional Jog or Walk', type: 'cardio', ref: 'yellow', mins: '30–45 min', note: 'Only if feeling fresh' },
-    { day: 0, short: 'Sun', label: 'Full Rest & Reset', type: 'rest', ref: 'daily', mins: '12–15 min', note: 'Daily Mobility only' }
+    { day: 0, short: 'Sun', label: 'Full Rest & Reset', type: 'rest', ref: 'daily', mins: '~17 min', note: 'Daily Mobility only' }
   ],
 
   mobilityRoutines: {
     daily: {
       id: 'daily',
       title: 'Daily Mobility & Relief',
-      subtitle: '9 gentle moves · Standing → Kneeling → Lying · voice-paced',
+      subtitle: '8 gentle moves · Standing → Kneeling → Lying · voice-paced',
       exercises: [
         {
           id: 'mob_chin_tuck',
@@ -104,28 +104,6 @@ window.SPINEFIT_DATA = {
               { at: 3, text: 'Hold', label: 'HOLD' },
               { at: 4, text: 'Lower', label: 'LOWER SLOWLY' }
             ]
-          }
-        },
-        {
-          id: 'mob_upper_trap',
-          movekitId: '521',
-          name: 'Gentle Upper Trap Tilt',
-          region: 'Neck (Optional) · Standing / Seated',
-          sets: 1,
-          duration: 25,
-          rest: 15,
-          sides: 'both',
-          repNote: '25s light hold each side',
-          cues: [
-            'Sit or stand tall and let the opposite arm hang heavy by your side.',
-            'Gently tilt one ear toward the same shoulder using only gravity.',
-            'Breathe slowly and keep jaw unclenched.'
-          ],
-          avoid: 'Do NOT pull your head with your hand. Skip if it causes arm tingling.',
-          voiceStart: 'Optional gentle neck tilt. Do not pull on your head.',
-          pacing: {
-            type: 'hold',
-            midText: 'Halfway. Keep opposite arm heavy.'
           }
         },
         {
@@ -713,7 +691,7 @@ window.SPINEFIT_DATA = {
     C: {
       id: 'C',
       title: 'Full Body C',
-      subtitle: 'Leg Extension · Cable Row · Pull-Through · Dead Bug · Carry',
+      subtitle: 'Leg Extension · Cable Row · Pull-Through · Dead Bug',
       rpeTarget: 'RPE 6–7 (leave 3–4 reps in tank)',
       exercises: [
         {
@@ -831,26 +809,6 @@ window.SPINEFIT_DATA = {
             'Exhale slowly while extending opposite arm and heel toward the floor.'
           ],
           avoid: 'Only extend as far as your lower back stays calm and anchored.'
-        },
-        {
-          id: 'c_suitcase',
-          movekitId: '472',
-          name: 'Suitcase Carry',
-          detail: '1 moderate DB · tall walk',
-          sets: 2,
-          repRange: '30–40m / side',
-          repMin: 30,
-          repMax: 40,
-          defaultRest: 60,
-          rpe: '6–7',
-          defaultWeight: '',
-          timed: { duration: 40, sides: 'both', label: '~40s walk each side' },
-          cues: [
-            'Hold one dumbbell at your side like a heavy suitcase.',
-            'Walk slowly and tall — keep both shoulders completely level.',
-            'Keep neck long, eyes forward ~15m, gentle core brace.'
-          ],
-          avoid: 'Do NOT lean sideways away from the weight or shrug the shoulder.'
         }
       ]
     }

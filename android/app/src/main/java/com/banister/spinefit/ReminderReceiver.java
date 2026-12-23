@@ -40,7 +40,7 @@ public class ReminderReceiver extends BroadcastReceiver {
                     context,
                     REQ_MOBILITY,
                     "Daily Mobility & Relief",
-                    "Take ~18 mins for your gentle neck, upper back & hip routine."
+                    "Take ~17 mins for your gentle neck, upper back & hip routine."
             );
         } else if ("desk".equals(kind) && prefs.getBoolean("desk_enabled", false)) {
             postNotification(
