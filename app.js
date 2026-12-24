@@ -7,7 +7,7 @@
   const MK_MAP = Object.create(null);
   MK_DB.forEach(e => { MK_MAP[String(e.id)] = e; });
   const FEDB = window.FEDB_DATA || { cdnBase: '', sf: {}, mk: {} };
-  const APP_VERSION = 'v1.23.6';
+  const APP_VERSION = 'v1.24.0';
   const STORE_KEY = 'spinefit_state_v1';
   const RING_CIRCUM = 2 * Math.PI * 96; // 603.19
   function getNative() {
@@ -200,31 +200,39 @@
     } catch {}
   }
 
+  function isNativeBg() {
+    return !!(getNative() && document.hidden);
+  }
+
   function playCue(kind) {
+    if (!state.settings.sound) return;
+    const n = getNative();
+    const useNativeTone = !!(n && typeof n.playCue === 'function');
+    if (useNativeTone) {
+      try { n.playCue(kind); } catch {}
+    }
     if (kind === 'tick') {
-      beep(660, 0.08, 0.12);
+      if (!useNativeTone) beep(660, 0.08, 0.12);
       vibrate([40]);
     } else if (kind === 'switch') {
-      beep(784, 0.11, 0.18, 0);
-      beep(1046, 0.16, 0.18, 0.14);
+      if (!useNativeTone) { beep(784, 0.11, 0.18, 0); beep(1046, 0.16, 0.18, 0.14); }
       vibrate([90, 60, 90]);
     } else if (kind === 'jog') {
-      beep(880, 0.13, 0.22, 0);
-      beep(1174, 0.18, 0.22, 0.16);
+      if (!useNativeTone) { beep(880, 0.13, 0.22, 0); beep(1174, 0.18, 0.22, 0.16); }
       vibrate([140, 70, 140]);
     } else if (kind === 'walk') {
-      beep(659, 0.14, 0.18, 0);
-      beep(523, 0.18, 0.18, 0.16);
+      if (!useNativeTone) { beep(659, 0.14, 0.18, 0); beep(523, 0.18, 0.18, 0.16); }
       vibrate([100, 60, 100, 60, 100]);
     } else if (kind === 'done') {
-      beep(523, 0.12, 0.18, 0);
-      beep(659, 0.12, 0.18, 0.13);
-      beep(784, 0.12, 0.18, 0.26);
-      beep(1046, 0.28, 0.22, 0.39);
+      if (!useNativeTone) {
+        beep(523, 0.12, 0.18, 0);
+        beep(659, 0.12, 0.18, 0.13);
+        beep(784, 0.12, 0.18, 0.26);
+        beep(1046, 0.28, 0.22, 0.39);
+      }
       vibrate([150, 80, 150, 80, 220]);
     } else if (kind === 'rest_done') {
-      beep(932, 0.14, 0.22, 0);
-      beep(1174, 0.22, 0.22, 0.17);
+      if (!useNativeTone) { beep(932, 0.14, 0.22, 0); beep(1174, 0.22, 0.22, 0.17); }
       vibrate([160, 80, 160]);
     }
   }
@@ -407,6 +415,7 @@
     state.settings.voice = !state.settings.voice;
     saveState();
     syncTopbarIcons();
+    syncNativeCardioRunner();
     toast(state.settings.voice ? 'Voice cues ON' : 'Voice cues OFF');
     if (state.settings.voice) speak('Voice cues enabled');
   });
@@ -414,6 +423,7 @@
     state.settings.sound = !state.settings.sound;
     saveState();
     syncTopbarIcons();
+    syncNativeCardioRunner();
     if (state.settings.sound) playCue('tick');
     toast(state.settings.sound ? 'Beeps & vibrate ON' : 'Beeps & vibrate OFF');
   });
@@ -2061,6 +2071,73 @@
     }
   }
 
+  function syncNativeCardioRunner(segChanged = false) {
+    const n = getNative();
+    if (!n || typeof n.syncCardioRunner !== 'function') return;
+    const z2 = calcZone2();
+    const remMs = cardio.running
+      ? Math.max(0, Math.round(cardio.endAt - Date.now()))
+      : Math.max(0, Math.round(cardio.remaining * 1000));
+    try {
+      n.syncCardioRunner(JSON.stringify({
+        running: !!cardio.running,
+        idx: cardio.idx,
+        remainingMs: remMs,
+        segChanged: !!segChanged,
+        voice: !!state.settings.voice,
+        sound: !!state.settings.sound,
+        hrVoiceAlerts: !!state.settings.hrVoiceAlerts,
+        kmVoiceSummary: !!state.settings.kmVoiceSummary,
+        z2Low: z2.low,
+        z2High: z2.high,
+        distM: hrStats.distM || 0,
+        curKmStartDistM: hrStats.curKmStartDistM || 0,
+        completedKms: hrStats.kmSplits.length || 0,
+        segs: (cardio.segs || []).map(s => ({
+          phase: s.phase,
+          label: s.label,
+          duration: s.duration
+        }))
+      }));
+    } catch {}
+  }
+
+  window.__sfNativeCardioSync = (ev) => {
+    if (!ev) return;
+    if (ev.finished) {
+      if (!cardio.running) return;
+      const runData = buildRunDataObject(true);
+      stopCardio();
+      stopGpsTracking();
+      cardio.remaining = 0;
+      const plan = DATA.cardioPlans.find(p => p.id === cardio.planId);
+      const hrText = formatHrSummary();
+      openFinishModal({
+        type: 'cardio',
+        ref: plan.id,
+        title: `Zone 2 — ${plan.title}`,
+        summary: hrText ? `${plan.summary} · ${hrText}` : plan.summary,
+        hrSummary: getHrSummaryObject(),
+        runData
+      });
+      updateCardioDOM();
+      return;
+    }
+    if (typeof ev.idx === 'number' && ev.idx >= 0 && ev.idx < cardio.segs.length) {
+      if (ev.idx !== cardio.idx) {
+        if (cardio.running) flushCardioClock();
+        cardio.idx = ev.idx;
+        hr.lastSegSwitchAt = Date.now();
+        cardio.lastSpoken = -1;
+      }
+      if (typeof ev.remainingMs === 'number' && ev.remainingMs >= 0) {
+        cardio.remaining = ev.remainingMs / 1000;
+        if (cardio.running) cardio.endAt = Date.now() + ev.remainingMs;
+      }
+      updateCardioDOM();
+    }
+  };
+
   function startAutoPauseMonitor() {
     stopAutoPauseMonitor();
     gps.autoPauseCheckId = setInterval(() => {
@@ -2090,6 +2167,7 @@
     cardio.intervalId = null;
     gps.currentPaceSec = null;
     speak('Auto paused.');
+    syncNativeCardioRunner();
     syncNativeWorkoutService('cardio', false);
     updateCardioDOM();
   }
@@ -2104,6 +2182,7 @@
     gps.lastMovedAt = Date.now();
     cardio.intervalId = setInterval(tickCardio, 200);
     speak('Resuming.');
+    syncNativeCardioRunner();
     syncNativeWorkoutService('cardio', false);
     updateCardioDOM();
   }
@@ -2687,7 +2766,7 @@
         hrStats.curKmHrMax = 0;
         hrStats.curKmInZ2Count = 0;
         hrStats.curKmElevGainM = 0;
-        if (state.settings.voice && state.settings.kmVoiceSummary && cardio.running && cardio.remaining > 5) {
+        if (state.settings.voice && state.settings.kmVoiceSummary && cardio.running && cardio.remaining > 5 && !isNativeBg()) {
           const hrSpoken = split.avgHr !== null
             ? ` Heart rate ${split.avgHr}, ${classifyHr(split.avgHr).key === 'in' ? 'in Zone 2' : classifyHr(split.avgHr).key === 'below' ? 'below Zone 2' : 'above Zone 2'}.`
             : '';
@@ -3172,6 +3251,7 @@
   }
 
   function evaluateHrVoiceAlert(bpm) {
+    if (isNativeBg()) return;
     if (!state.settings.hrVoiceAlerts || !state.settings.voice || !cardio.running) return;
     const seg = cardio.segs[cardio.idx];
     if (!seg || seg.phase === 'warmup' || seg.phase === 'cooldown') return;
@@ -3697,11 +3777,13 @@
     stopAutoPauseMonitor();
     clearInterval(cardio.intervalId);
     cardio.intervalId = null;
+    syncNativeCardioRunner();
     maybeStopNativeWorkoutService();
   }
 
   function tickCardio() {
     flushCardioClock();
+    if (isNativeBg()) return;
     const left = (cardio.endAt - Date.now()) / 1000;
     const cLeft = Math.ceil(left);
     if (cLeft <= 3 && cLeft >= 1 && cLeft !== cardio.lastSpoken) {
@@ -3715,6 +3797,7 @@
         cardio.endAt = Date.now() + cardio.remaining * 1000;
         cardio.lastSpoken = -1;
         announceCardioSeg(cardio.segs[cardio.idx]);
+        syncNativeCardioRunner(true);
         syncNativeWorkoutService('cardio', false);
       } else {
         const runData = buildRunDataObject(true);
@@ -3784,6 +3867,7 @@
       cardio.endAt = Date.now() + cardio.remaining * 1000;
       cardio.lastSpoken = -1;
       if (fresh) announceCardioSeg(cardio.segs[cardio.idx]);
+      syncNativeCardioRunner();
       syncNativeWorkoutService('cardio', true);
       cardio.intervalId = setInterval(tickCardio, 200);
     } else {
@@ -3962,7 +4046,7 @@
         if (cardio.running) flushCardioClock();
         cardio.idx--;
         cardio.remaining = cardio.segs[cardio.idx].duration;
-        if (cardio.running) { cardio.endAt = Date.now() + cardio.remaining * 1000; announceCardioSeg(cardio.segs[cardio.idx]); }
+        if (cardio.running) { cardio.endAt = Date.now() + cardio.remaining * 1000; announceCardioSeg(cardio.segs[cardio.idx]); syncNativeCardioRunner(true); }
         updateCardioDOM();
       }
     });
@@ -3971,7 +4055,7 @@
         if (cardio.running) flushCardioClock();
         cardio.idx++;
         cardio.remaining = cardio.segs[cardio.idx].duration;
-        if (cardio.running) { cardio.endAt = Date.now() + cardio.remaining * 1000; announceCardioSeg(cardio.segs[cardio.idx]); }
+        if (cardio.running) { cardio.endAt = Date.now() + cardio.remaining * 1000; announceCardioSeg(cardio.segs[cardio.idx]); syncNativeCardioRunner(true); }
         updateCardioDOM();
       }
     });
@@ -4013,6 +4097,7 @@
     el.querySelector('#hrVoiceAlertsChk').addEventListener('change', (e) => {
       state.settings.hrVoiceAlerts = e.target.checked;
       saveState();
+      syncNativeCardioRunner();
       toast(e.target.checked ? 'HR Zone 2 voice alerts ON' : 'HR Zone 2 voice alerts OFF');
     });
 
@@ -4051,6 +4136,7 @@
     el.querySelector('#kmVoiceChk').addEventListener('change', (e) => {
       state.settings.kmVoiceSummary = e.target.checked;
       saveState();
+      syncNativeCardioRunner();
       toast(e.target.checked ? 'Per-km voice summary ON' : 'Per-km voice summary OFF');
     });
     el.querySelector('#autoPauseChk').addEventListener('change', (e) => {
@@ -4062,11 +4148,13 @@
     el.querySelector('#rhrInput').addEventListener('change', (e) => {
       state.settings.restingHR = Number(e.target.value) || 0;
       saveState();
+      syncNativeCardioRunner();
       renderCardio();
     });
     el.querySelector('#ageInput').addEventListener('change', (e) => {
       state.settings.age = Math.max(18, Math.min(90, Number(e.target.value) || DATA.profile.defaultAge));
       saveState();
+      syncNativeCardioRunner();
       renderCardio();
     });
 

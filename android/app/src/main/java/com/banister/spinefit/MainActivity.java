@@ -25,17 +25,24 @@ import android.graphics.Color;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
+import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
+import android.media.AudioFormat;
+import android.media.AudioManager;
+import android.media.AudioTrack;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.ParcelUuid;
+import android.os.SystemClock;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.os.VibratorManager;
 import android.provider.Settings;
 import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
 import android.view.Window;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
@@ -64,6 +71,8 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitListener {
     private static final int REQ_BLE_PERMS = 4728;
@@ -104,6 +113,60 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
     private Runnable pendingGpsAction = null;
     private volatile boolean workoutServiceRunning = false;
 
+    /* Native audio & background Zone 2 runner state */
+    private volatile boolean activityInForeground = true;
+    private final ExecutorService audioExecutor = Executors.newSingleThreadExecutor();
+    private AudioManager audioManager = null;
+    private AudioFocusRequest audioFocusRequest = null;
+    private final AtomicBoolean ttsFocusActive = new AtomicBoolean(false);
+    private final AtomicInteger cueFocusCount = new AtomicInteger(0);
+    private final Object focusLock = new Object();
+
+    private volatile boolean bgCardioRunning = false;
+    private volatile boolean bgFinishedPending = false;
+    private int bgCardioIdx = 0;
+    private long bgCardioSegEndElapsed = 0L;
+    private int bgCardioLastTick = -1;
+    private long bgCardioLastSegSwitchMs = 0L;
+    private boolean bgVoiceEnabled = true;
+    private boolean bgSoundEnabled = true;
+    private boolean bgHrAlertsEnabled = true;
+    private boolean bgKmVoiceEnabled = true;
+    private int bgZ2Low = 126;
+    private int bgZ2High = 138;
+    private JSONArray bgCardioSegs = null;
+    private long bgHighSinceMs = 0L;
+    private long bgInZoneSinceMs = 0L;
+    private long bgLastAlertMs = 0L;
+    private boolean bgAlertedHigh = false;
+    private int bgLastBpm = 0;
+    private double bgDistM = 0.0;
+    private double bgCurKmStartDistM = 0.0;
+    private long bgCurKmStartElapsed = 0L;
+    private int bgCompletedKms = 0;
+    private long bgCurKmHrSum = 0L;
+    private int bgCurKmHrCount = 0;
+    private boolean bgHasLastFix = false;
+    private double bgLastFixLat = 0.0;
+    private double bgLastFixLon = 0.0;
+    private long bgLastFixTs = 0L;
+    private int bgGlitchCount = 0;
+    private long bgLastNotifMs = 0L;
+    private boolean bgTickScheduled = false;
+
+    private final Runnable bgCardioTickRunnable = new Runnable() {
+        @Override
+        public void run() {
+            bgTickScheduled = false;
+            if (activityInForeground || !bgCardioRunning) return;
+            tickBgCardio();
+            if (!activityInForeground && bgCardioRunning) {
+                bgTickScheduled = true;
+                mainHandler.postDelayed(this, 200L);
+            }
+        }
+    };
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -120,6 +183,7 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
         // Keep screen on by default while workout companion is open
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
+        audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         tts = new TextToSpeech(this, this);
 
         WebView webView = getBridge() != null ? getBridge().getWebView() : null;
@@ -129,8 +193,30 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
     }
 
     @Override
+    public void onPause() {
+        super.onPause();
+        activityInForeground = false;
+        if (bgCardioRunning && !bgTickScheduled) {
+            bgTickScheduled = true;
+            mainHandler.post(bgCardioTickRunnable);
+        }
+    }
+
+    @Override
     public void onResume() {
         super.onResume();
+        activityInForeground = true;
+        mainHandler.removeCallbacks(bgCardioTickRunnable);
+        bgTickScheduled = false;
+        if (bgCardioSegs != null) {
+            if (bgFinishedPending) {
+                bgFinishedPending = false;
+                emitNativeCardioSync(bgCardioIdx, 0L, false, true);
+            } else if (bgCardioRunning) {
+                long remMs = Math.max(0L, bgCardioSegEndElapsed - SystemClock.elapsedRealtime());
+                emitNativeCardioSync(bgCardioIdx, remMs, true, false);
+            }
+        }
         if (awaitingInstallPermission && pendingApkFile != null && pendingApkFile.exists()) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || getPackageManager().canRequestPackageInstalls()) {
                 awaitingInstallPermission = false;
@@ -146,17 +232,48 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
             if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
                 tts.setLanguage(Locale.US);
             }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                AudioAttributes attrs = new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build();
+                tts.setAudioAttributes(attrs);
+            }
+            tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                @Override
+                public void onStart(String utteranceId) {}
+
+                @Override
+                public void onDone(String utteranceId) {
+                    setTtsFocus(false);
+                }
+
+                @Override
+                public void onError(String utteranceId) {
+                    setTtsFocus(false);
+                }
+
+                @Override
+                public void onStop(String utteranceId, boolean interrupted) {
+                    setTtsFocus(false);
+                }
+            });
             ttsReady = true;
         }
     }
 
     @Override
     public void onDestroy() {
+        mainHandler.removeCallbacks(bgCardioTickRunnable);
+        bgTickScheduled = false;
+        bgCardioRunning = false;
         doStopHrScan();
         doDisconnectHr(true);
         doStopGps(true);
         doStopWorkoutService();
         mainHandler.removeCallbacksAndMessages(null);
+        releaseAudioFocusNow();
+        audioExecutor.shutdownNow();
         executor.shutdownNow();
         if (tts != null) {
             tts.stop();
@@ -527,6 +644,10 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
                 : (data[1] & 0xFF);
         int contactBits = (flags >> 1) & 0x03;
         boolean contact = contactBits != 2; // 2 = sensor contact supported, no contact
+        bgLastBpm = bpm;
+        if (!activityInForeground && bgCardioRunning && bpm > 25 && bpm < 245) {
+            handleBgHrReading(bpm);
+        }
         try {
             JSONObject obj = new JSONObject();
             obj.put("type", "bpm");
@@ -783,6 +904,9 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
                     obj.put("ts", loc.getTime() > 0 ? loc.getTime() : System.currentTimeMillis());
                     emitGpsEvent(obj);
                 } catch (Exception ignored) {}
+                if (!activityInForeground && bgCardioRunning) {
+                    handleBgGpsFix(loc);
+                }
             }
 
             @SuppressWarnings("deprecation")
@@ -881,6 +1005,443 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
             i.setAction(WorkoutForegroundService.ACTION_STOP);
             startService(i);
         } catch (Exception ignored) {}
+    }
+
+    /* ---------------- Native Audio Engine & Background Zone 2 Runner ---------------- */
+
+    private void syncAudioFocusState() {
+        if (audioManager == null) return;
+        boolean need = ttsFocusActive.get() || cueFocusCount.get() > 0;
+        synchronized (focusLock) {
+            if (need) {
+                try {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        if (audioFocusRequest == null) {
+                            AudioAttributes attrs = new AudioAttributes.Builder()
+                                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+                                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                                    .build();
+                            audioFocusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                                    .setAudioAttributes(attrs)
+                                    .setAcceptsDelayedFocusGain(false)
+                                    .build();
+                        }
+                        audioManager.requestAudioFocus(audioFocusRequest);
+                    } else {
+                        audioManager.requestAudioFocus(null, AudioManager.STREAM_NOTIFICATION, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK);
+                    }
+                } catch (Exception ignored) {}
+            } else {
+                releaseAudioFocusLocked();
+            }
+        }
+    }
+
+    private void releaseAudioFocusLocked() {
+        if (audioManager == null) return;
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                if (audioFocusRequest != null) audioManager.abandonAudioFocusRequest(audioFocusRequest);
+            } else {
+                audioManager.abandonAudioFocus(null);
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private void releaseAudioFocusNow() {
+        ttsFocusActive.set(false);
+        cueFocusCount.set(0);
+        synchronized (focusLock) {
+            releaseAudioFocusLocked();
+        }
+    }
+
+    private void setTtsFocus(boolean active) {
+        ttsFocusActive.set(active);
+        syncAudioFocusState();
+    }
+
+    private void speakInternal(String text, float rate) {
+        if (!ttsReady || tts == null || text == null || text.trim().isEmpty()) return;
+        mainHandler.post(() -> {
+            try {
+                setTtsFocus(true);
+                tts.setSpeechRate(Math.max(0.5f, Math.min(2.0f, rate)));
+                final String uid = "sf_" + SystemClock.elapsedRealtime();
+                int res = tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, uid);
+                if (res != TextToSpeech.SUCCESS) {
+                    setTtsFocus(false);
+                } else {
+                    // Safety release in case TTS engine omits onDone
+                    final long safetyMs = Math.max(2000L, Math.min(12000L, (long) (text.length() * 110L) + 1500L));
+                    mainHandler.postDelayed(() -> {
+                        if (tts == null || !tts.isSpeaking()) setTtsFocus(false);
+                    }, safetyMs);
+                }
+            } catch (Exception ignored) {
+                setTtsFocus(false);
+            }
+        });
+    }
+
+    private void vibratePattern(long[] arr) {
+        try {
+            Vibrator v = getDeviceVibrator();
+            if (v == null || !v.hasVibrator() || arr == null || arr.length == 0) return;
+            if (arr.length == 1) {
+                long ms = Math.max(10L, arr[0]);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    v.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE));
+                } else {
+                    v.vibrate(ms);
+                }
+                return;
+            }
+            long[] timings = new long[arr.length + 1];
+            timings[0] = 0L;
+            for (int i = 0; i < arr.length; i++) {
+                timings[i + 1] = Math.max(10L, arr[i]);
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                v.vibrate(VibrationEffect.createWaveform(timings, -1));
+            } else {
+                v.vibrate(timings, -1);
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private void playNativeCue(String kind) {
+        if (kind == null) return;
+        final double[][] tones;
+        // Each entry: { freqHz (0 for silence gap), durationMs, gain }
+        switch (kind) {
+            case "tick":
+                tones = new double[][]{{660, 80, 0.24}};
+                break;
+            case "switch":
+                tones = new double[][]{{784, 110, 0.30}, {0, 30, 0}, {1046, 160, 0.30}};
+                break;
+            case "jog":
+                tones = new double[][]{{880, 130, 0.36}, {0, 30, 0}, {1174, 180, 0.36}};
+                break;
+            case "walk":
+                tones = new double[][]{{659, 140, 0.30}, {0, 20, 0}, {523, 180, 0.30}};
+                break;
+            case "done":
+                tones = new double[][]{
+                        {523, 120, 0.30}, {0, 10, 0},
+                        {659, 120, 0.30}, {0, 10, 0},
+                        {784, 120, 0.30}, {0, 10, 0},
+                        {1046, 280, 0.36}
+                };
+                break;
+            case "rest_done":
+                tones = new double[][]{{932, 140, 0.34}, {0, 30, 0}, {1174, 220, 0.34}};
+                break;
+            default:
+                return;
+        }
+        audioExecutor.execute(() -> {
+            final int sampleRate = 44100;
+            int totalSamples = 0;
+            for (double[] t : tones) totalSamples += (int) Math.round((t[1] / 1000.0) * sampleRate);
+            if (totalSamples <= 0) return;
+
+            short[] pcm = new short[totalSamples];
+            int pos = 0;
+            int fadeSamples = (int) Math.round(0.01 * sampleRate);
+            for (double[] t : tones) {
+                double freq = t[0];
+                int n = (int) Math.round((t[1] / 1000.0) * sampleRate);
+                double amp = t[2];
+                for (int i = 0; i < n && pos < totalSamples; i++, pos++) {
+                    if (freq <= 0 || amp <= 0) {
+                        pcm[pos] = 0;
+                        continue;
+                    }
+                    double env = 1.0;
+                    if (i < fadeSamples) env = (double) i / fadeSamples;
+                    else if (i > n - fadeSamples) env = Math.max(0.0, (double) (n - i) / fadeSamples);
+                    double val = Math.sin(2.0 * Math.PI * freq * i / sampleRate) * amp * env;
+                    pcm[pos] = (short) Math.max(-32767, Math.min(32767, Math.round(val * 32767.0)));
+                }
+            }
+
+            AudioTrack track = null;
+            cueFocusCount.incrementAndGet();
+            syncAudioFocusState();
+            try {
+                int bufBytes = pcm.length * 2;
+                AudioAttributes attrs = new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build();
+                AudioFormat fmt = new AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(sampleRate)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build();
+                track = new AudioTrack.Builder()
+                        .setAudioAttributes(attrs)
+                        .setAudioFormat(fmt)
+                        .setTransferMode(AudioTrack.MODE_STATIC)
+                        .setBufferSizeInBytes(bufBytes)
+                        .build();
+                track.write(pcm, 0, pcm.length);
+                track.play();
+                long durMs = (long) Math.ceil((pcm.length * 1000.0) / sampleRate) + 45L;
+                Thread.sleep(durMs);
+            } catch (Exception ignored) {
+            } finally {
+                if (track != null) {
+                    try { track.stop(); } catch (Exception ignored) {}
+                    try { track.release(); } catch (Exception ignored) {}
+                }
+                if (cueFocusCount.decrementAndGet() < 0) cueFocusCount.set(0);
+                syncAudioFocusState();
+            }
+        });
+    }
+
+    private void emitNativeCardioSync(int idx, long remainingMs, boolean running, boolean finished) {
+        try {
+            JSONObject obj = new JSONObject();
+            obj.put("idx", idx);
+            obj.put("remainingMs", remainingMs);
+            obj.put("running", running);
+            obj.put("finished", finished);
+            final String payload = obj.toString();
+            runOnUiThread(() -> {
+                try {
+                    WebView webView = getBridge() != null ? getBridge().getWebView() : null;
+                    if (webView == null) return;
+                    webView.evaluateJavascript("window.__sfNativeCardioSync && window.__sfNativeCardioSync(" + payload + ");", null);
+                } catch (Exception ignored) {}
+            });
+        } catch (Exception ignored) {}
+    }
+
+    private String formatBgTime(long ms) {
+        int s = (int) Math.max(0, Math.ceil(ms / 1000.0));
+        return String.format(Locale.US, "%02d:%02d", s / 60, s % 60);
+    }
+
+    private String formatBgSegMins(int durationSec) {
+        if (durationSec >= 60) {
+            if (durationSec % 60 == 0) return (durationSec / 60) + " minutes";
+            return String.format(Locale.US, "%.1f minutes", durationSec / 60.0);
+        }
+        return durationSec + " seconds";
+    }
+
+    private void announceBgCardioSeg(JSONObject seg) {
+        if (seg == null) return;
+        String phase = seg.optString("phase", "warmup");
+        int dur = seg.optInt("duration", 60);
+        String mins = formatBgSegMins(dur);
+        final String speech;
+        if ("jog".equals(phase)) {
+            if (bgSoundEnabled) {
+                playNativeCue("jog");
+                vibratePattern(new long[]{140, 70, 140});
+            }
+            speech = "Easy jog, " + mins + ". Short soft steps.";
+        } else if ("walk".equals(phase)) {
+            if (bgSoundEnabled) {
+                playNativeCue("walk");
+                vibratePattern(new long[]{100, 60, 100, 60, 100});
+            }
+            speech = "Walk recovery, " + mins + ". Check your breathing.";
+        } else if ("cooldown".equals(phase)) {
+            if (bgSoundEnabled) {
+                playNativeCue("walk");
+                vibratePattern(new long[]{100, 60, 100, 60, 100});
+            }
+            speech = "Cool down walk, " + mins + ".";
+        } else {
+            if (bgSoundEnabled) {
+                playNativeCue("switch");
+                vibratePattern(new long[]{90, 60, 90});
+            }
+            speech = "Warm up walk, " + mins + ".";
+        }
+        if (bgVoiceEnabled) {
+            mainHandler.postDelayed(() -> {
+                if (bgCardioRunning) speakInternal(speech, 0.98f);
+            }, 260L);
+        }
+    }
+
+    private void tickBgCardio() {
+        if (bgCardioSegs == null || bgCardioSegs.length() == 0) return;
+        long now = SystemClock.elapsedRealtime();
+        long leftMs = bgCardioSegEndElapsed - now;
+        int ceilSec = (int) Math.ceil(leftMs / 1000.0);
+        if (ceilSec <= 3 && ceilSec >= 1 && ceilSec != bgCardioLastTick) {
+            bgCardioLastTick = ceilSec;
+            if (bgSoundEnabled) {
+                playNativeCue("tick");
+                vibratePattern(new long[]{40});
+            }
+        }
+        if (leftMs <= 0L) {
+            if (bgCardioIdx + 1 < bgCardioSegs.length()) {
+                bgCardioIdx++;
+                JSONObject nextSeg = bgCardioSegs.optJSONObject(bgCardioIdx);
+                int nextDur = nextSeg != null ? nextSeg.optInt("duration", 60) : 60;
+                bgCardioSegEndElapsed = now + (nextDur * 1000L);
+                bgCardioLastTick = -1;
+                bgCardioLastSegSwitchMs = now;
+                announceBgCardioSeg(nextSeg);
+                emitNativeCardioSync(bgCardioIdx, nextDur * 1000L, true, false);
+                leftMs = nextDur * 1000L;
+            } else {
+                bgCardioRunning = false;
+                bgFinishedPending = true;
+                if (bgSoundEnabled) {
+                    playNativeCue("done");
+                    vibratePattern(new long[]{150, 80, 150, 80, 220});
+                }
+                if (bgVoiceEnabled) {
+                    mainHandler.postDelayed(() -> speakInternal("Zone 2 session complete. Great work.", 0.98f), 450L);
+                }
+                doUpdateWorkoutService("Zone 2 Complete", "Open SpineFit to log your run");
+                emitNativeCardioSync(bgCardioIdx, 0L, false, true);
+                return;
+            }
+        }
+        if (now - bgLastNotifMs >= 2000L) {
+            bgLastNotifMs = now;
+            JSONObject cur = bgCardioSegs.optJSONObject(bgCardioIdx);
+            String label = cur != null ? cur.optString("label", "Zone 2") : "Zone 2";
+            String title = label + " · " + formatBgTime(leftMs);
+            StringBuilder sb = new StringBuilder();
+            if (bgLastBpm > 25 && bgLastBpm < 245) {
+                String z = bgLastBpm < bgZ2Low ? "LOW" : (bgLastBpm <= bgZ2High ? "IN Z2" : "HIGH");
+                sb.append(bgLastBpm).append(" bpm (").append(z).append(")");
+            }
+            if (bgDistM >= 10.0) {
+                if (sb.length() > 0) sb.append(" · ");
+                sb.append(String.format(Locale.US, "%.2f km", bgDistM / 1000.0));
+            }
+            doUpdateWorkoutService(title, sb.length() > 0 ? sb.toString() : "Zone 2 active (screen-off audio on)");
+        }
+    }
+
+    private void handleBgHrReading(int bpm) {
+        bgCurKmHrSum += bpm;
+        bgCurKmHrCount++;
+        if (!bgHrAlertsEnabled || !bgVoiceEnabled || bgCardioSegs == null) return;
+        JSONObject cur = bgCardioSegs.optJSONObject(bgCardioIdx);
+        if (cur == null) return;
+        String phase = cur.optString("phase", "warmup");
+        if ("warmup".equals(phase) || "cooldown".equals(phase)) return;
+        long now = SystemClock.elapsedRealtime();
+        if (bgCardioSegEndElapsed - now <= 5000L) return;
+        if (now - bgCardioLastSegSwitchMs < 8000L) return;
+
+        if (bpm > bgZ2High) {
+            bgInZoneSinceMs = 0L;
+            if (bgHighSinceMs == 0L) bgHighSinceMs = now;
+            if (now - bgHighSinceMs >= 12000L && now - bgLastAlertMs >= 45000L) {
+                final String msg = bpm > bgZ2High + 8
+                        ? "Heart rate " + bpm + ". Too high for Zone 2. Slow down or walk."
+                        : "Heart rate " + bpm + ". Slightly above Zone 2. Ease your pace.";
+                if (bgSoundEnabled) {
+                    playNativeCue("tick");
+                    vibratePattern(new long[]{40});
+                }
+                mainHandler.postDelayed(() -> {
+                    if (bgCardioRunning) speakInternal(msg, 0.98f);
+                }, 140L);
+                bgLastAlertMs = now;
+                bgAlertedHigh = true;
+            }
+        } else if (bpm <= bgZ2High - 2) {
+            bgHighSinceMs = 0L;
+            if (bgAlertedHigh) {
+                if (bgInZoneSinceMs == 0L) bgInZoneSinceMs = now;
+                if (now - bgInZoneSinceMs >= 5000L) {
+                    speakInternal("Back in Zone 2. " + bpm + " beats per minute.", 0.98f);
+                    bgAlertedHigh = false;
+                    bgInZoneSinceMs = 0L;
+                }
+            }
+        }
+    }
+
+    private double bgHaversineM(double lat1, double lon1, double lat2, double lon2) {
+        double r = 6371000.0;
+        double dLat = Math.toRadians(lat2 - lat1);
+        double dLon = Math.toRadians(lon2 - lon1);
+        double a = Math.sin(dLat / 2.0) * Math.sin(dLat / 2.0)
+                + Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2))
+                * Math.sin(dLon / 2.0) * Math.sin(dLon / 2.0);
+        return 2.0 * r * Math.atan2(Math.sqrt(a), Math.sqrt(1.0 - a));
+    }
+
+    private String formatBgSpokenPace(int secPerKm) {
+        if (secPerKm <= 0) return "";
+        int m = secPerKm / 60;
+        int s = secPerKm % 60;
+        if (s == 0) return m + " minutes flat";
+        return String.format(Locale.US, "%d %02d", m, s);
+    }
+
+    private void handleBgGpsFix(Location loc) {
+        if (loc == null) return;
+        float acc = loc.hasAccuracy() ? loc.getAccuracy() : 999f;
+        if (acc > 25f) return;
+        long ts = loc.getTime() > 0 ? loc.getTime() : System.currentTimeMillis();
+        if (!bgHasLastFix) {
+            bgHasLastFix = true;
+            bgLastFixLat = loc.getLatitude();
+            bgLastFixLon = loc.getLongitude();
+            bgLastFixTs = ts;
+            if (bgCurKmStartElapsed == 0L) bgCurKmStartElapsed = SystemClock.elapsedRealtime();
+            return;
+        }
+        double dM = bgHaversineM(bgLastFixLat, bgLastFixLon, loc.getLatitude(), loc.getLongitude());
+        double dtSec = Math.max(0.2, (ts - bgLastFixTs) / 1000.0);
+        double speed = dM / dtSec;
+        if (speed > 7.5) {
+            bgGlitchCount++;
+            if (bgGlitchCount >= 3) {
+                bgLastFixLat = loc.getLatitude();
+                bgLastFixLon = loc.getLongitude();
+                bgLastFixTs = ts;
+                bgGlitchCount = 0;
+            }
+            return;
+        }
+        bgGlitchCount = 0;
+        double minStep = (loc.hasSpeed() && loc.getSpeed() >= 0.6f) ? 2.0 : Math.max(3.0, acc * 0.45);
+        if (dM >= minStep) {
+            bgLastFixLat = loc.getLatitude();
+            bgLastFixLon = loc.getLongitude();
+            bgLastFixTs = ts;
+            bgDistM += dM;
+            double kmDist = bgDistM - bgCurKmStartDistM;
+            if (kmDist >= 1000.0) {
+                long now = SystemClock.elapsedRealtime();
+                long splitSec = Math.max(1L, Math.round((now - bgCurKmStartElapsed) / 1000.0));
+                int paceSecPerKm = (int) Math.round((splitSec * 1000.0) / kmDist);
+                int avgHr = bgCurKmHrCount > 0 ? Math.round((float) bgCurKmHrSum / bgCurKmHrCount) : 0;
+                bgCompletedKms++;
+                bgCurKmStartDistM = bgDistM;
+                bgCurKmStartElapsed = now;
+                bgCurKmHrSum = 0L;
+                bgCurKmHrCount = 0;
+                if (bgKmVoiceEnabled && bgVoiceEnabled && bgCardioSegEndElapsed - now > 5000L) {
+                    String hrPart = "";
+                    if (avgHr > 0) {
+                        String zWord = avgHr < bgZ2Low ? "below Zone 2" : (avgHr <= bgZ2High ? "in Zone 2" : "above Zone 2");
+                        hrPart = " Heart rate " + avgHr + ", " + zWord + ".";
+                    }
+                    speakInternal("Kilometer " + bgCompletedKms + ". Pace " + formatBgSpokenPace(paceSecPerKm) + "." + hrPart, 0.98f);
+                }
+            }
+        }
     }
 
     private Vibrator getDeviceVibrator() {
@@ -1035,11 +1596,66 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
 
         @JavascriptInterface
         public void speak(String text, float rate) {
-            if (!ttsReady || tts == null || text == null || text.trim().isEmpty()) return;
-            runOnUiThread(() -> {
+            speakInternal(text, rate);
+        }
+
+        @JavascriptInterface
+        public void playCue(String kind) {
+            playNativeCue(kind);
+        }
+
+        @JavascriptInterface
+        public void syncCardioRunner(String jsonState) {
+            mainHandler.post(() -> {
                 try {
-                    tts.setSpeechRate(Math.max(0.5f, Math.min(2.0f, rate)));
-                    tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "sf_" + System.currentTimeMillis());
+                    JSONObject obj = new JSONObject(jsonState);
+                    boolean wasRunning = bgCardioRunning;
+                    boolean running = obj.optBoolean("running", false);
+                    int idx = obj.optInt("idx", 0);
+                    long remMs = obj.optLong("remainingMs", 0L);
+
+                    bgVoiceEnabled = obj.optBoolean("voice", true);
+                    bgSoundEnabled = obj.optBoolean("sound", true);
+                    bgHrAlertsEnabled = obj.optBoolean("hrVoiceAlerts", true);
+                    bgKmVoiceEnabled = obj.optBoolean("kmVoiceSummary", true);
+                    bgZ2Low = obj.optInt("z2Low", 126);
+                    bgZ2High = obj.optInt("z2High", 138);
+                    if (obj.has("segs")) {
+                        bgCardioSegs = obj.optJSONArray("segs");
+                    }
+
+                    long now = SystemClock.elapsedRealtime();
+                    bgCardioIdx = idx;
+                    bgCardioSegEndElapsed = now + Math.max(0L, remMs);
+                    if (!wasRunning && running) {
+                        bgFinishedPending = false;
+                        bgCardioLastTick = -1;
+                        bgCardioLastSegSwitchMs = now;
+                        bgHighSinceMs = 0L;
+                        bgInZoneSinceMs = 0L;
+                        bgLastAlertMs = 0L;
+                        bgAlertedHigh = false;
+                        bgDistM = obj.optDouble("distM", 0.0);
+                        bgCurKmStartDistM = obj.optDouble("curKmStartDistM", 0.0);
+                        bgCompletedKms = obj.optInt("completedKms", 0);
+                        bgCurKmStartElapsed = now;
+                        bgCurKmHrSum = 0L;
+                        bgCurKmHrCount = 0;
+                        bgHasLastFix = false;
+                        bgGlitchCount = 0;
+                    } else if (running && obj.optBoolean("segChanged", false)) {
+                        bgCardioLastTick = -1;
+                        bgCardioLastSegSwitchMs = now;
+                    }
+                    bgCardioRunning = running;
+
+                    if (!activityInForeground && bgCardioRunning && !bgTickScheduled) {
+                        bgTickScheduled = true;
+                        mainHandler.post(bgCardioTickRunnable);
+                    } else if (!bgCardioRunning && bgTickScheduled) {
+                        mainHandler.removeCallbacks(bgCardioTickRunnable);
+                        bgTickScheduled = false;
+                    }
                 } catch (Exception ignored) {}
             });
         }
@@ -1051,35 +1667,20 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
                 try {
                     tts.stop();
                 } catch (Exception ignored) {}
+                setTtsFocus(false);
             });
         }
 
         @JavascriptInterface
         public void vibrate(String jsonPattern) {
             try {
-                Vibrator v = getDeviceVibrator();
-                if (v == null || !v.hasVibrator()) return;
                 JSONArray arr = new JSONArray(jsonPattern);
                 if (arr.length() == 0) return;
-                if (arr.length() == 1) {
-                    long ms = Math.max(10, arr.getLong(0));
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        v.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE));
-                    } else {
-                        v.vibrate(ms);
-                    }
-                    return;
-                }
-                long[] timings = new long[arr.length() + 1];
-                timings[0] = 0; // immediate start
+                long[] pat = new long[arr.length()];
                 for (int i = 0; i < arr.length(); i++) {
-                    timings[i + 1] = Math.max(10, arr.getLong(i));
+                    pat[i] = Math.max(10L, arr.getLong(i));
                 }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    v.vibrate(VibrationEffect.createWaveform(timings, -1));
-                } else {
-                    v.vibrate(timings, -1);
-                }
+                vibratePattern(pat);
             } catch (Exception ignored) {}
         }
 
