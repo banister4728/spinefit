@@ -24,6 +24,11 @@ public class WorkoutForegroundService extends Service {
     public static final String ACTION_STOP = "com.banister.spinefit.ACTION_WORKOUT_STOP";
     public static final String EXTRA_TITLE = "title";
     public static final String EXTRA_BODY = "body";
+    public static final String EXTRA_SUBTEXT = "subtext";
+    public static final String EXTRA_END_EPOCH_MS = "endEpochMs";
+    public static final String EXTRA_USE_COUNTDOWN = "useCountdown";
+    public static final String EXTRA_PROG_MAX = "progMax";
+    public static final String EXTRA_PROG_VAL = "progVal";
 
     private static final String CHANNEL_ID = "spinefit_workout";
     private static final int NOTIF_ID = 4721;
@@ -48,10 +53,15 @@ public class WorkoutForegroundService extends Service {
 
         String title = intent != null ? intent.getStringExtra(EXTRA_TITLE) : null;
         String body = intent != null ? intent.getStringExtra(EXTRA_BODY) : null;
+        String subtext = intent != null ? intent.getStringExtra(EXTRA_SUBTEXT) : null;
+        long endEpochMs = intent != null ? intent.getLongExtra(EXTRA_END_EPOCH_MS, 0L) : 0L;
+        boolean useCountdown = intent != null && intent.getBooleanExtra(EXTRA_USE_COUNTDOWN, false);
+        int progMax = intent != null ? intent.getIntExtra(EXTRA_PROG_MAX, 0) : 0;
+        int progVal = intent != null ? intent.getIntExtra(EXTRA_PROG_VAL, 0) : 0;
         if (title == null || title.isEmpty()) title = "SpineFit Workout Active";
         if (body == null || body.isEmpty()) body = "Tracking timer, voice cues & sensors";
 
-        Notification notif = buildNotification(title, body);
+        Notification notif = buildNotification(title, body, subtext, endEpochMs, useCountdown, progMax, progVal);
 
         if (ACTION_UPDATE.equals(action) && isForeground) {
             NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
@@ -91,7 +101,7 @@ public class WorkoutForegroundService extends Service {
         }
     }
 
-    private Notification buildNotification(String title, String body) {
+    private Notification buildNotification(String title, String body, String subtext, long endEpochMs, boolean useCountdown, int progMax, int progVal) {
         Intent launch = new Intent(this, MainActivity.class);
         launch.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         int piFlags = PendingIntent.FLAG_UPDATE_CURRENT;
@@ -100,7 +110,7 @@ public class WorkoutForegroundService extends Service {
         }
         PendingIntent contentIntent = PendingIntent.getActivity(this, 0, launch, piFlags);
 
-        return new NotificationCompat.Builder(this, CHANNEL_ID)
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_ID)
                 .setSmallIcon(getApplicationInfo().icon)
                 .setContentTitle(title)
                 .setContentText(body)
@@ -111,8 +121,24 @@ public class WorkoutForegroundService extends Service {
                 .setPriority(NotificationCompat.PRIORITY_LOW)
                 .setCategory(NotificationCompat.CATEGORY_WORKOUT)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-                .setContentIntent(contentIntent)
-                .build();
+                .setContentIntent(contentIntent);
+
+        if (subtext != null && !subtext.isEmpty()) {
+            builder.setSubText(subtext);
+        }
+        if (useCountdown && endEpochMs > System.currentTimeMillis()) {
+            builder.setShowWhen(true)
+                    .setWhen(endEpochMs)
+                    .setUsesChronometer(true)
+                    .setChronometerCountDown(true);
+        } else {
+            builder.setShowWhen(false)
+                    .setUsesChronometer(false);
+        }
+        if (progMax > 0) {
+            builder.setProgress(progMax, Math.max(0, Math.min(progMax, progVal)), false);
+        }
+        return builder.build();
     }
 
     private void ensureChannel() {

@@ -134,6 +134,7 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
     private boolean bgKmVoiceEnabled = true;
     private int bgZ2Low = 126;
     private int bgZ2High = 138;
+    private String bgPlanLabel = "Zone 2";
     private JSONArray bgCardioSegs = null;
     private long bgHighSinceMs = 0L;
     private long bgInZoneSinceMs = 0L;
@@ -196,9 +197,13 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
     public void onPause() {
         super.onPause();
         activityInForeground = false;
-        if (bgCardioRunning && !bgTickScheduled) {
-            bgTickScheduled = true;
-            mainHandler.post(bgCardioTickRunnable);
+        if (bgCardioRunning) {
+            long leftMs = Math.max(0L, bgCardioSegEndElapsed - SystemClock.elapsedRealtime());
+            pushBgCardioNotification(leftMs);
+            if (!bgTickScheduled) {
+                bgTickScheduled = true;
+                mainHandler.post(bgCardioTickRunnable);
+            }
         }
     }
 
@@ -975,24 +980,42 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
     }
 
     private void doStartWorkoutService(String title, String body) {
+        doStartWorkoutService(title, body, null, 0L, false, 0, 0);
+    }
+
+    private void doStartWorkoutService(String title, String body, String subtext, long endEpochMs, boolean useCountdown, int progMax, int progVal) {
         requestNotifPermissionIfNeeded();
         try {
             Intent i = new Intent(this, WorkoutForegroundService.class);
             i.setAction(WorkoutForegroundService.ACTION_START);
             i.putExtra(WorkoutForegroundService.EXTRA_TITLE, title != null ? title : "SpineFit Workout");
             i.putExtra(WorkoutForegroundService.EXTRA_BODY, body != null ? body : "Active workout");
+            if (subtext != null) i.putExtra(WorkoutForegroundService.EXTRA_SUBTEXT, subtext);
+            i.putExtra(WorkoutForegroundService.EXTRA_END_EPOCH_MS, endEpochMs);
+            i.putExtra(WorkoutForegroundService.EXTRA_USE_COUNTDOWN, useCountdown);
+            i.putExtra(WorkoutForegroundService.EXTRA_PROG_MAX, progMax);
+            i.putExtra(WorkoutForegroundService.EXTRA_PROG_VAL, progVal);
             ContextCompat.startForegroundService(this, i);
             workoutServiceRunning = true;
         } catch (Exception ignored) {}
     }
 
     private void doUpdateWorkoutService(String title, String body) {
+        doUpdateWorkoutService(title, body, null, 0L, false, 0, 0);
+    }
+
+    private void doUpdateWorkoutService(String title, String body, String subtext, long endEpochMs, boolean useCountdown, int progMax, int progVal) {
         if (!workoutServiceRunning) return;
         try {
             Intent i = new Intent(this, WorkoutForegroundService.class);
             i.setAction(WorkoutForegroundService.ACTION_UPDATE);
             i.putExtra(WorkoutForegroundService.EXTRA_TITLE, title != null ? title : "SpineFit Workout");
             i.putExtra(WorkoutForegroundService.EXTRA_BODY, body != null ? body : "Active workout");
+            if (subtext != null) i.putExtra(WorkoutForegroundService.EXTRA_SUBTEXT, subtext);
+            i.putExtra(WorkoutForegroundService.EXTRA_END_EPOCH_MS, endEpochMs);
+            i.putExtra(WorkoutForegroundService.EXTRA_USE_COUNTDOWN, useCountdown);
+            i.putExtra(WorkoutForegroundService.EXTRA_PROG_MAX, progMax);
+            i.putExtra(WorkoutForegroundService.EXTRA_PROG_VAL, progVal);
             startService(i);
         } catch (Exception ignored) {}
     }
@@ -1272,6 +1295,44 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
         }
     }
 
+    private String bgPhaseIcon(String phase) {
+        if ("jog".equals(phase)) return "🏃 ";
+        if ("walk".equals(phase)) return "🚶 ";
+        if ("warmup".equals(phase)) return "🟡 ";
+        if ("cooldown".equals(phase)) return "🟢 ";
+        return "";
+    }
+
+    private void pushBgCardioNotification(long leftMs) {
+        if (bgCardioSegs == null || bgCardioSegs.length() == 0) return;
+        JSONObject cur = bgCardioSegs.optJSONObject(bgCardioIdx);
+        String phase = cur != null ? cur.optString("phase", "warmup") : "warmup";
+        String label = cur != null ? cur.optString("label", "Zone 2") : "Zone 2";
+        int segDur = cur != null ? cur.optInt("duration", 60) : 60;
+        String title = bgPhaseIcon(phase) + label;
+        String subtext = "Zone 2 · " + (bgPlanLabel != null && !bgPlanLabel.isEmpty() ? bgPlanLabel : "Run/Walk");
+        long endEpochMs = System.currentTimeMillis() + Math.max(0L, leftMs);
+        int progVal = Math.max(0, segDur - (int) Math.ceil(leftMs / 1000.0));
+
+        StringBuilder sb = new StringBuilder();
+        if (bgLastBpm > 25 && bgLastBpm < 245) {
+            String z = bgLastBpm < bgZ2Low ? "LOW" : (bgLastBpm <= bgZ2High ? "IN Z2" : "HIGH");
+            sb.append(bgLastBpm).append(" bpm (").append(z).append(")");
+        }
+        if (bgDistM >= 10.0) {
+            if (sb.length() > 0) sb.append(" · ");
+            sb.append(String.format(Locale.US, "%.2f km", bgDistM / 1000.0));
+        }
+        JSONObject next = (bgCardioIdx + 1 < bgCardioSegs.length()) ? bgCardioSegs.optJSONObject(bgCardioIdx + 1) : null;
+        if (sb.length() > 0) sb.append(" · ");
+        if (next != null) {
+            sb.append("Next: ").append(next.optString("phase", "").toUpperCase(Locale.US));
+        } else {
+            sb.append("Final segment");
+        }
+        doUpdateWorkoutService(title, sb.toString(), subtext, endEpochMs, true, segDur, progVal);
+    }
+
     private void tickBgCardio() {
         if (bgCardioSegs == null || bgCardioSegs.length() == 0) return;
         long now = SystemClock.elapsedRealtime();
@@ -1295,6 +1356,8 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
                 announceBgCardioSeg(nextSeg);
                 emitNativeCardioSync(bgCardioIdx, nextDur * 1000L, true, false);
                 leftMs = nextDur * 1000L;
+                bgLastNotifMs = now;
+                pushBgCardioNotification(leftMs);
             } else {
                 bgCardioRunning = false;
                 bgFinishedPending = true;
@@ -1305,26 +1368,14 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
                 if (bgVoiceEnabled) {
                     mainHandler.postDelayed(() -> speakInternal("Zone 2 session complete. Great work.", 0.98f), 450L);
                 }
-                doUpdateWorkoutService("Zone 2 Complete", "Open SpineFit to log your run");
+                doUpdateWorkoutService("🏁 Zone 2 Complete", "Open SpineFit to log your run", "Zone 2 · " + bgPlanLabel, 0L, false, 0, 0);
                 emitNativeCardioSync(bgCardioIdx, 0L, false, true);
                 return;
             }
         }
-        if (now - bgLastNotifMs >= 2000L) {
+        if (now - bgLastNotifMs >= 3000L) {
             bgLastNotifMs = now;
-            JSONObject cur = bgCardioSegs.optJSONObject(bgCardioIdx);
-            String label = cur != null ? cur.optString("label", "Zone 2") : "Zone 2";
-            String title = label + " · " + formatBgTime(leftMs);
-            StringBuilder sb = new StringBuilder();
-            if (bgLastBpm > 25 && bgLastBpm < 245) {
-                String z = bgLastBpm < bgZ2Low ? "LOW" : (bgLastBpm <= bgZ2High ? "IN Z2" : "HIGH");
-                sb.append(bgLastBpm).append(" bpm (").append(z).append(")");
-            }
-            if (bgDistM >= 10.0) {
-                if (sb.length() > 0) sb.append(" · ");
-                sb.append(String.format(Locale.US, "%.2f km", bgDistM / 1000.0));
-            }
-            doUpdateWorkoutService(title, sb.length() > 0 ? sb.toString() : "Zone 2 active (screen-off audio on)");
+            pushBgCardioNotification(leftMs);
         }
     }
 
@@ -1620,6 +1671,8 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
                     bgKmVoiceEnabled = obj.optBoolean("kmVoiceSummary", true);
                     bgZ2Low = obj.optInt("z2Low", 126);
                     bgZ2High = obj.optInt("z2High", 138);
+                    String pLabel = obj.optString("planLabel", "");
+                    if (pLabel != null && !pLabel.isEmpty()) bgPlanLabel = pLabel;
                     if (obj.has("segs")) {
                         bgCardioSegs = obj.optJSONArray("segs");
                     }
@@ -1744,6 +1797,16 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
         @JavascriptInterface
         public void updateWorkoutService(String title, String body) {
             mainHandler.post(() -> doUpdateWorkoutService(title, body));
+        }
+
+        @JavascriptInterface
+        public void startWorkoutNotification(String title, String body, String subtext, long endEpochMs, boolean useCountdown, int progMax, int progVal) {
+            mainHandler.post(() -> doStartWorkoutService(title, body, subtext, endEpochMs, useCountdown, progMax, progVal));
+        }
+
+        @JavascriptInterface
+        public void updateWorkoutNotification(String title, String body, String subtext, long endEpochMs, boolean useCountdown, int progMax, int progVal) {
+            mainHandler.post(() -> doUpdateWorkoutService(title, body, subtext, endEpochMs, useCountdown, progMax, progVal));
         }
 
         @JavascriptInterface

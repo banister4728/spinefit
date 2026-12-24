@@ -7,7 +7,7 @@
   const MK_MAP = Object.create(null);
   MK_DB.forEach(e => { MK_MAP[String(e.id)] = e; });
   const FEDB = window.FEDB_DATA || { cdnBase: '', sf: {}, mk: {} };
-  const APP_VERSION = 'v1.24.0';
+  const APP_VERSION = 'v1.24.1';
   const STORE_KEY = 'spinefit_state_v1';
   const RING_CIRCUM = 2 * Math.PI * 96; // 603.19
   function getNative() {
@@ -2032,34 +2032,67 @@
 
   let lastFgsUpdateAt = 0;
 
-  function syncNativeWorkoutService(mode, isStart = false) {
+  function syncNativeWorkoutService(mode, isStart = false, force = false) {
     const n = getNative();
     if (!n || typeof n.startWorkoutService !== 'function') return;
     let title = 'SpineFit Workout';
     let body = 'Tracking timer & voice cues';
+    let subtext = 'SpineFit';
+    let endEpochMs = 0;
+    let useCountdown = false;
+    let progMax = 0;
+    let progVal = 0;
+
     if (mode === 'cardio' || cardio.running || cardio.autoPaused) {
+      const plan = DATA.cardioPlans.find(p => p.id === cardio.planId);
       const seg = cardio.segs[cardio.idx];
-      const lbl = cardio.autoPaused ? 'AUTO-PAUSED' : (seg ? seg.label : 'Zone 2');
-      title = `${lbl} · ${fmtTime(cardio.remaining)}`;
+      const nextSeg = cardio.segs[cardio.idx + 1];
+      const phaseIcon = seg ? (seg.phase === 'jog' ? '🏃 ' : seg.phase === 'walk' ? '🚶 ' : seg.phase === 'warmup' ? '🟡 ' : '🟢 ') : '';
+      title = cardio.autoPaused
+        ? `⏸ Auto-Paused · ${seg ? seg.label : 'Zone 2'}`
+        : `${phaseIcon}${seg ? seg.label : 'Zone 2'}`;
+      subtext = plan ? `Zone 2 · ${plan.label}` : 'Zone 2';
+      if (cardio.running && seg) {
+        endEpochMs = Math.round(cardio.endAt);
+        useCountdown = true;
+        progMax = Math.round(seg.duration);
+        progVal = Math.max(0, Math.min(progMax, Math.round(seg.duration - cardio.remaining)));
+      }
       const bits = [];
       if (hr.status === 'connected' && hr.bpm && !hr.stale) {
         const z = classifyHr(hr.bpm);
         bits.push(`${hr.bpm} bpm (${z.key === 'in' ? 'IN Z2' : z.key === 'below' ? 'LOW' : 'HIGH'})`);
       }
       if (hrStats.distM >= 10) bits.push(`${(hrStats.distM / 1000).toFixed(2)} km`);
-      body = bits.length ? bits.join(' · ') : 'Zone 2 timer & sensors active';
+      bits.push(nextSeg ? `Next: ${nextSeg.phase.toUpperCase()}` : 'Final segment');
+      body = bits.join(' · ');
     } else if (mode === 'mobility' || mob.running) {
       const step = mob.steps[mob.idx];
       title = step ? `${step.ex.name}` : 'SpineFit Mobility';
-      body = `${fmtTime(mob.remaining)} left · ${mob.paceLabel || 'Voice cues active'}`;
+      subtext = 'SpineFit Mobility';
+      if (mob.running && step) {
+        endEpochMs = Math.round(mob.endAt);
+        useCountdown = true;
+        progMax = Math.round(step.duration);
+        progVal = Math.max(0, Math.min(progMax, Math.round(step.duration - mob.remaining)));
+      }
+      body = `${mob.paceLabel || 'Voice cues active'}`;
     }
+
     const now = Date.now();
+    const useRich = typeof n.startWorkoutNotification === 'function' && typeof n.updateWorkoutNotification === 'function';
     if (isStart) {
       lastFgsUpdateAt = now;
-      try { n.startWorkoutService(title, body); } catch {}
-    } else if (now - lastFgsUpdateAt >= 2500) {
+      try {
+        if (useRich) n.startWorkoutNotification(title, body, subtext, endEpochMs, useCountdown, progMax, progVal);
+        else n.startWorkoutService(title, body);
+      } catch {}
+    } else if (force || now - lastFgsUpdateAt >= 3000) {
       lastFgsUpdateAt = now;
-      try { n.updateWorkoutService(title, body); } catch {}
+      try {
+        if (useRich) n.updateWorkoutNotification(title, body, subtext, endEpochMs, useCountdown, progMax, progVal);
+        else n.updateWorkoutService(title, body);
+      } catch {}
     }
   }
 
@@ -2078,12 +2111,14 @@
     const remMs = cardio.running
       ? Math.max(0, Math.round(cardio.endAt - Date.now()))
       : Math.max(0, Math.round(cardio.remaining * 1000));
+    const plan = DATA.cardioPlans.find(p => p.id === cardio.planId);
     try {
       n.syncCardioRunner(JSON.stringify({
         running: !!cardio.running,
         idx: cardio.idx,
         remainingMs: remMs,
         segChanged: !!segChanged,
+        planLabel: plan ? plan.label : 'Zone 2',
         voice: !!state.settings.voice,
         sound: !!state.settings.sound,
         hrVoiceAlerts: !!state.settings.hrVoiceAlerts,
@@ -2168,7 +2203,7 @@
     gps.currentPaceSec = null;
     speak('Auto paused.');
     syncNativeCardioRunner();
-    syncNativeWorkoutService('cardio', false);
+    syncNativeWorkoutService('cardio', false, true);
     updateCardioDOM();
   }
 
@@ -2183,7 +2218,7 @@
     cardio.intervalId = setInterval(tickCardio, 200);
     speak('Resuming.');
     syncNativeCardioRunner();
-    syncNativeWorkoutService('cardio', false);
+    syncNativeWorkoutService('cardio', false, true);
     updateCardioDOM();
   }
 
@@ -3798,7 +3833,7 @@
         cardio.lastSpoken = -1;
         announceCardioSeg(cardio.segs[cardio.idx]);
         syncNativeCardioRunner(true);
-        syncNativeWorkoutService('cardio', false);
+        syncNativeWorkoutService('cardio', false, true);
       } else {
         const runData = buildRunDataObject(true);
         stopCardio();
@@ -4046,7 +4081,7 @@
         if (cardio.running) flushCardioClock();
         cardio.idx--;
         cardio.remaining = cardio.segs[cardio.idx].duration;
-        if (cardio.running) { cardio.endAt = Date.now() + cardio.remaining * 1000; announceCardioSeg(cardio.segs[cardio.idx]); syncNativeCardioRunner(true); }
+        if (cardio.running) { cardio.endAt = Date.now() + cardio.remaining * 1000; announceCardioSeg(cardio.segs[cardio.idx]); syncNativeCardioRunner(true); syncNativeWorkoutService('cardio', false, true); }
         updateCardioDOM();
       }
     });
@@ -4055,7 +4090,7 @@
         if (cardio.running) flushCardioClock();
         cardio.idx++;
         cardio.remaining = cardio.segs[cardio.idx].duration;
-        if (cardio.running) { cardio.endAt = Date.now() + cardio.remaining * 1000; announceCardioSeg(cardio.segs[cardio.idx]); syncNativeCardioRunner(true); }
+        if (cardio.running) { cardio.endAt = Date.now() + cardio.remaining * 1000; announceCardioSeg(cardio.segs[cardio.idx]); syncNativeCardioRunner(true); syncNativeWorkoutService('cardio', false, true); }
         updateCardioDOM();
       }
     });
