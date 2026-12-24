@@ -1,6 +1,6 @@
 {
   "name": "spinefit-app",
-  "version": "1.24.1",
+  "version": "1.24.2",
   "private": true,
   "description": "SpineFit — Spine-friendly daily mobility, strength training, and Zone 2 run-walk companion (PWA + Android APK)",
   "scripts": {

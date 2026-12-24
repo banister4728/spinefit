@@ -1268,13 +1268,13 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
                 playNativeCue("jog");
                 vibratePattern(new long[]{140, 70, 140});
             }
-            speech = "Easy jog, " + mins + ". Short soft steps.";
+            speech = "Easy jog, " + mins + ".";
         } else if ("walk".equals(phase)) {
             if (bgSoundEnabled) {
                 playNativeCue("walk");
                 vibratePattern(new long[]{100, 60, 100, 60, 100});
             }
-            speech = "Walk recovery, " + mins + ". Check your breathing.";
+            speech = "Walk recovery, " + mins + ".";
         } else if ("cooldown".equals(phase)) {
             if (bgSoundEnabled) {
                 playNativeCue("walk");
@@ -1396,8 +1396,8 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
             if (bgHighSinceMs == 0L) bgHighSinceMs = now;
             if (now - bgHighSinceMs >= 12000L && now - bgLastAlertMs >= 45000L) {
                 final String msg = bpm > bgZ2High + 8
-                        ? "Heart rate " + bpm + ". Too high for Zone 2. Slow down or walk."
-                        : "Heart rate " + bpm + ". Slightly above Zone 2. Ease your pace.";
+                        ? "Heart rate " + bpm + ". Too high for Zone 2."
+                        : "Heart rate " + bpm + ". Slightly above Zone 2.";
                 if (bgSoundEnabled) {
                     playNativeCue("tick");
                     vibratePattern(new long[]{40});

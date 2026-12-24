@@ -7,7 +7,7 @@
   const MK_MAP = Object.create(null);
   MK_DB.forEach(e => { MK_MAP[String(e.id)] = e; });
   const FEDB = window.FEDB_DATA || { cdnBase: '', sf: {}, mk: {} };
-  const APP_VERSION = 'v1.24.1';
+  const APP_VERSION = 'v1.24.2';
   const STORE_KEY = 'spinefit_state_v1';
   const RING_CIRCUM = 2 * Math.PI * 96; // 603.19
   function getNative() {
@@ -3300,8 +3300,8 @@
       if (!hr.highSinceAt) hr.highSinceAt = now;
       if (now - hr.highSinceAt >= 12000 && now - hr.lastAlertAt >= 45000) {
         const msg = bpm > z2.high + 8
-          ? `Heart rate ${bpm}. Too high for Zone 2. Slow down or walk.`
-          : `Heart rate ${bpm}. Slightly above Zone 2. Ease your pace.`;
+          ? `Heart rate ${bpm}. Too high for Zone 2.`
+          : `Heart rate ${bpm}. Slightly above Zone 2.`;
         playCue('tick');
         speak(msg);
         hrStats.highAlerts++;
@@ -3865,10 +3865,10 @@
     const mins = seg.duration >= 60 ? `${(seg.duration / 60).toFixed(seg.duration % 60 === 0 ? 0 : 1)} minutes` : `${seg.duration} seconds`;
     if (seg.phase === 'jog') {
       playCue('jog');
-      speak(`Easy jog, ${mins}. Short soft steps.`);
+      speak(`Easy jog, ${mins}.`);
     } else if (seg.phase === 'walk') {
       playCue('walk');
-      speak(`Walk recovery, ${mins}. Check your breathing.`);
+      speak(`Walk recovery, ${mins}.`);
     } else if (seg.phase === 'cooldown') {
       playCue('walk');
       speak(`Cool down walk, ${mins}.`);
