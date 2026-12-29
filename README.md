@@ -13,8 +13,8 @@ Download the latest `SpineFit-v*.apk` from [GitHub Releases](https://github.com/
 ## Features
 - **Today Dashboard** — Weekly schedule, completion counters, one-tap launch
 - **Daily Mobility, Desk Reset & Home Warm-Up** — Position-ordered flow with rep-paced voice cues, spoken countdowns, and live total time remaining
-- **Gym Strength Tracker** — Full Body A/B/C logging, expandable spine-friendly cues, auto rest timer dock, timed hold modal, double-progression hints, **persistent pinned notes**, **per-workout comments**, and **exercise history**
-- **MoveKit Exercise Library (697 exercises)** — Searchable offline database with muscle/equipment filters, spine-caution badges, and one-tap **+ Add to Day A/B/C**
+- **Gym Strength Tracker** — Alternating Full Body A/B logging, expandable spine-friendly cues, auto rest timer dock, timed hold modal, double-progression hints, **persistent pinned notes**, **per-workout comments**, and **exercise history**
+- **MoveKit Exercise Library (697 exercises)** — Searchable offline database with muscle/equipment filters, spine-caution badges, and one-tap **+ Add to Day A/B**
 - **Zone 2 Cardio Timer** — Progressive 16-week plan (run-walk intervals building to a 10K), low-impact walk swap, and heart-rate zone estimator
 - **Offline & Private** — All workout logs, weights, and notes stay locally on your device (`localStorage`) with JSON export/import backup
 

@@ -9,21 +9,22 @@ window.SPINEFIT_DATA = {
     focusSummary: 'Neck & lower back'
   },
 
+  // Gym days alternate A/B; the app picks whichever comes after the last one logged
   weeklySchedule: [
-    { day: 1, short: 'Mon', label: 'Gym — Full Body A', type: 'gym', ref: 'A', mins: '50–60 min', note: 'Plus Daily Mobility' },
+    { day: 1, short: 'Mon', label: 'Gym — Full Body', type: 'gym', ref: 'next', mins: '50–60 min', note: 'Plus Daily Mobility' },
     { day: 2, short: 'Tue', label: 'Zone 2 Run / Walk', type: 'cardio', ref: 'current', mins: '35–65 min', note: 'Keep conversational pace' },
-    { day: 3, short: 'Wed', label: 'Gym — Full Body B', type: 'gym', ref: 'B', mins: '50–60 min', note: 'Plus Daily Mobility' },
+    { day: 3, short: 'Wed', label: 'Gym — Full Body', type: 'gym', ref: 'next', mins: '50–60 min', note: 'Plus Daily Mobility' },
     { day: 4, short: 'Thu', label: 'Zone 2 Run / Walk', type: 'cardio', ref: 'current', mins: '35–65 min', note: 'Drop to walk if tingling' },
-    { day: 5, short: 'Fri', label: 'Gym — Full Body C', type: 'gym', ref: 'C', mins: '50–60 min', note: 'Plus Daily Mobility' },
+    { day: 5, short: 'Fri', label: 'Gym — Full Body', type: 'gym', ref: 'next', mins: '50–60 min', note: 'Plus Daily Mobility' },
     { day: 6, short: 'Sat', label: 'Optional Jog or Walk', type: 'cardio', ref: 'yellow', mins: '30–45 min', note: 'Only if feeling fresh' },
-    { day: 0, short: 'Sun', label: 'Full Rest & Reset', type: 'rest', ref: 'daily', mins: '~17 min', note: 'Daily Mobility only' }
+    { day: 0, short: 'Sun', label: 'Full Rest & Reset', type: 'rest', ref: 'daily', mins: '~19 min', note: 'Daily Mobility only' }
   ],
 
   mobilityRoutines: {
     daily: {
       id: 'daily',
       title: 'Daily Mobility & Relief',
-      subtitle: '8 gentle moves · Standing → Kneeling → Lying · voice-paced',
+      subtitle: '10 gentle moves · Standing → Kneeling → Lying · voice-paced',
       exercises: [
         {
           id: 'mob_chin_tuck',
@@ -134,6 +135,33 @@ window.SPINEFIT_DATA = {
           }
         },
         {
+          id: 'mob_bird_dog',
+          movekitId: '228',
+          name: 'Bird Dog',
+          region: 'Core & Lower Back · All-Fours',
+          sets: 1,
+          duration: 30,
+          rest: 12,
+          sides: 'both',
+          repNote: '6 slow reps each side · 3s hold, 2s return',
+          cues: [
+            'Hands under shoulders, knees under hips; light abdominal brace.',
+            'Reach one leg back and the opposite arm forward — LONG, not high.',
+            'Hold 3 seconds, return smoothly, keep eyes on the mat between your hands.'
+          ],
+          avoid: 'Do NOT lift the leg so high that your lower back sags, and don’t look up.',
+          voiceStart: 'Stay on hands and knees for bird dog. Left leg, right arm. Six slow reps.',
+          pacing: {
+            type: 'reps',
+            count: 6,
+            cycleSec: 5,
+            cues: [
+              { at: 0, text: 'reach', label: 'REACH & HOLD' },
+              { at: 3, text: 'Return', label: 'RETURN' }
+            ]
+          }
+        },
+        {
           id: 'mob_hip_flexor',
           movekitId: '482',
           name: 'Half-Kneeling Hip Flexor Stretch',
@@ -183,6 +211,33 @@ window.SPINEFIT_DATA = {
           }
         },
         {
+          id: 'mob_dead_bug',
+          movekitId: '255',
+          name: 'Dead Bug',
+          region: 'Core · On Back',
+          sets: 1,
+          duration: 48,
+          rest: 12,
+          sides: 'single',
+          repNote: '12 slow reps, alternating sides · 4s each',
+          cues: [
+            'Lie on your back (thin pillow if your chin tips up). Arms up, knees bent 90°.',
+            'Keep your lower back quiet against the mat — don’t let it pop upward.',
+            'Exhale as you extend the opposite arm and heel toward the floor, then swap sides.'
+          ],
+          avoid: 'Only extend as far as your lower back stays calm and still.',
+          voiceStart: 'Onto your back for dead bug. Twelve slow reps, alternating sides.',
+          pacing: {
+            type: 'reps',
+            count: 12,
+            cycleSec: 4,
+            cues: [
+              { at: 0, text: 'extend', label: 'EXTEND & EXHALE' },
+              { at: 2, text: 'Return', label: 'RETURN' }
+            ]
+          }
+        },
+        {
           id: 'mob_fig4',
           name: 'Lying Figure-4 Glute Stretch',
           region: 'Glutes & Hips · On Back',
@@ -192,12 +247,12 @@ window.SPINEFIT_DATA = {
           sides: 'both',
           repNote: '35s hold each side',
           cues: [
-            'Roll onto your back, cross one ankle over the opposite knee.',
+            'Stay on your back, cross one ankle over the opposite knee.',
             'Gently draw the bottom thigh toward you until you feel a calm glute stretch.',
             'Keep head supported on a thin pillow if your chin tips up.'
           ],
           avoid: 'Keep your tailbone resting on the floor — do NOT curl your lower back up.',
-          voiceStart: 'Onto your back for figure-4 glute stretch. Keep tailbone down on the floor.',
+          voiceStart: 'Stay on your back for figure-4 glute stretch. Keep tailbone down on the floor.',
           pacing: {
             type: 'hold',
             midText: 'Halfway. Relax your shoulders and breathe.'
@@ -435,7 +490,7 @@ window.SPINEFIT_DATA = {
     A: {
       id: 'A',
       title: 'Full Body A',
-      subtitle: 'Leg Press · Row · Machine Press · Core Stability',
+      subtitle: 'Leg Press · Row · Chest Press · Leg Curl · Calf Raise',
       rpeTarget: 'RPE 6–7 (leave 3–4 reps in tank)',
       exercises: [
         {
@@ -518,6 +573,25 @@ window.SPINEFIT_DATA = {
           avoid: 'Stop before your hips lift off the pad.'
         },
         {
+          id: 'c_calf_raise', // ID kept from the old Day C so its history carries over
+          movekitId: '581',
+          name: 'Leg-Press Calf Raise',
+          detail: 'Or BW single-leg calf raise',
+          sets: 3,
+          repRange: '12–15',
+          repMin: 12,
+          repMax: 15,
+          defaultRest: 60,
+          rpe: '7',
+          defaultWeight: '',
+          cues: [
+            'Balls of feet on lower edge of leg press pad, knees slightly soft (not hyper-locked).',
+            'Slow 2-sec lower into mild stretch, smooth press onto toes.',
+            'Builds ankle & calf resilience for jogging with zero spine compression.'
+          ],
+          avoid: 'Never use heavy standing shoulder-pad calf raise machines.'
+        },
+        {
           id: 'a_pallof',
           movekitId: '446',
           name: 'Cable Pallof Press',
@@ -536,26 +610,6 @@ window.SPINEFIT_DATA = {
             'Bring smoothly back to sternum. Long neck, shoulders down.'
           ],
           avoid: 'Do NOT twist torso or hips toward the cable stack.'
-        },
-        {
-          id: 'a_bird_dog',
-          movekitId: '228',
-          name: 'Bird Dog',
-          detail: '3-sec hold per rep',
-          sets: 2,
-          repRange: '8 / side',
-          repMin: 8,
-          repMax: 8,
-          defaultRest: 45,
-          rpe: '6',
-          defaultWeight: 'BW',
-          timed: { duration: 30, sides: 'both', label: '8 reps × 3s hold (~30s/side)' },
-          cues: [
-            'Hands under shoulders, knees under hips; light abdominal brace.',
-            'Reach opposite arm & leg LONG (not high!) — imagine balancing a cup on your lower back.',
-            'Hold 3 seconds, return cleanly, keep eyes looking down between hands.'
-          ],
-          avoid: 'Do NOT lift leg too high and sag/arch your lower back, and don’t look up.'
         }
       ]
     },
@@ -682,130 +736,6 @@ window.SPINEFIT_DATA = {
             'Keep neck aligned with torso (don’t let head droop downward).'
           ],
           avoid: 'Stop the hold as soon as hips begin sagging or neck strains.'
-        }
-      ]
-    },
-    C: {
-      id: 'C',
-      title: 'Full Body C',
-      subtitle: 'Leg Extension · Cable Row · Pull-Through · Dead Bug',
-      rpeTarget: 'RPE 6–7 (leave 3–4 reps in tank)',
-      exercises: [
-        {
-          id: 'c_leg_ext',
-          movekitId: '183',
-          name: 'Leg Extension Machine',
-          detail: 'Zero spine load · controlled tempo',
-          sets: 3,
-          repRange: '10–12',
-          repMin: 10,
-          repMax: 12,
-          defaultRest: 60,
-          rpe: '6–7',
-          defaultWeight: '',
-          cues: [
-            'Align knee joint with the machine pivot axis; ankle pad rests right above the foot.',
-            'Keep hips and lower back anchored smoothly against the backrest.',
-            'Extend smoothly to a comfortable straight knee, pause briefly, lower for 2–3 seconds.',
-            'Rest head lightly / keep neck neutral — hands relax lightly on side handles.'
-          ],
-          avoid: 'Avoid yanking up with momentum or letting hips lift off the seat pad.'
-        },
-        {
-          id: 'c_cable_row',
-          movekitId: '191',
-          name: 'Seated Cable Row',
-          detail: 'Neutral narrow/medium grip',
-          sets: 3,
-          repRange: '10–12',
-          repMin: 10,
-          repMax: 12,
-          defaultRest: 75,
-          rpe: '6–7',
-          defaultWeight: '',
-          cues: [
-            'Sit upright like a tall pillar; keep knees softly bent.',
-            'Pull handle to lower ribs while drawing shoulder blades back and down.',
-            'Torso stays completely still — zero rocking!'
-          ],
-          avoid: 'Do NOT lean forward to round your lower back or whip backwards with momentum.'
-        },
-        {
-          id: 'c_chest_press',
-          movekitId: '67',
-          name: 'Seated Cable Chest Press',
-          detail: 'Light–moderate · core bracing',
-          sets: 3,
-          repRange: '10–12',
-          repMin: 10,
-          repMax: 12,
-          defaultRest: 75,
-          rpe: '6–7',
-          defaultWeight: '',
-          cues: [
-            'Set cables at mid-chest height; sit upright or stand staggered with gentle brace.',
-            'Keep shoulders down and back of head aligned straight over torso.',
-            'Smooth press, controlled 2–3s return without letting shoulders roll forward.'
-          ],
-          avoid: 'Avoid jutting chin forward or arching lower back on the last reps.'
-        },
-        {
-          id: 'c_pull_through',
-          movekitId: '238',
-          name: 'Cable Pull-Through',
-          detail: 'Pure hip hinge (low shear)',
-          sets: 3,
-          repRange: '12',
-          repMin: 12,
-          repMax: 12,
-          defaultRest: 75,
-          rpe: '6–7',
-          defaultWeight: '',
-          cues: [
-            'Face away from low cable, rope held straight between legs.',
-            'Push hips straight BACK like closing a car door with your glutes; keep torso rigid/flat.',
-            'Drive hips forward to stand tall, squeeze glutes lightly at top.'
-          ],
-          avoid: 'Do NOT bend at the waist or over-arch backwards at the top.'
-        },
-        {
-          id: 'c_calf_raise',
-          movekitId: '581',
-          name: 'Leg-Press Calf Raise',
-          detail: 'Or BW single-leg calf raise',
-          sets: 3,
-          repRange: '12–15',
-          repMin: 12,
-          repMax: 15,
-          defaultRest: 60,
-          rpe: '7',
-          defaultWeight: '',
-          cues: [
-            'Balls of feet on lower edge of leg press pad, knees slightly soft (not hyper-locked).',
-            'Slow 2-sec lower into mild stretch, smooth press onto toes.',
-            'Builds ankle & calf resilience for jogging with zero spine compression.'
-          ],
-          avoid: 'Never use heavy standing shoulder-pad calf raise machines.'
-        },
-        {
-          id: 'c_dead_bug',
-          movekitId: '255',
-          name: 'Dead Bug',
-          detail: 'Anti-extension core',
-          sets: 3,
-          repRange: '6–8 / side',
-          repMin: 6,
-          repMax: 8,
-          defaultRest: 45,
-          rpe: '6',
-          defaultWeight: 'BW',
-          timed: { duration: 40, sides: 'single', label: '6–8 slow alternating reps/side' },
-          cues: [
-            'Lie on back (small pillow under head if chin tilts up). Arms up, knees bent 90°.',
-            'Gently keep neutral lower back stable (don’t let it pop upward).',
-            'Exhale slowly while extending opposite arm and heel toward the floor.'
-          ],
-          avoid: 'Only extend as far as your lower back stays calm and anchored.'
         }
       ]
     }

@@ -7,7 +7,7 @@
   const MK_MAP = Object.create(null);
   MK_DB.forEach(e => { MK_MAP[String(e.id)] = e; });
   const FEDB = window.FEDB_DATA || { cdnBase: '', sf: {}, mk: {} };
-  const APP_VERSION = 'v1.24.2';
+  const APP_VERSION = 'v1.25.0';
   const STORE_KEY = 'spinefit_state_v1';
   const RING_CIRCUM = 2 * Math.PI * 96; // 603.19
   function getNative() {
@@ -86,11 +86,11 @@
     activeTab: 'today',
     guideMode: 'safety',   // 'safety' | 'library'
     mobilityMode: 'daily', // 'daily' | 'desk' | 'warmup'
-    gymDay: suggestGymDay(),
+    gymDay: 'A',
     cardioPlanId: 'w1_2',
     cardioWeekId: 'w1_2',
     customGymExercises: {
-      A: [], B: [], C: []   // user-added exercises from MoveKit library
+      A: [], B: []   // user-added exercises from MoveKit library
     },
     expandedCues: {},      // exerciseId -> boolean
     expandedNotes: {},     // exerciseId -> boolean
@@ -99,20 +99,19 @@
     progressionReady: {},  // exerciseId -> boolean (all sets hit repMax cleanly + green check-in)
     exerciseNotes: {},     // exerciseId -> persistent note string (seat height, pin, grip, etc.)
     activeGymSessionNotes: {
-      A: {}, B: {}, C: {}  // exerciseId -> current workout comment string
+      A: {}, B: {}  // exerciseId -> current workout comment string
     },
     exerciseHistory: {},   // exerciseId -> [{ id, dateISO, day, traffic, sets: [{w, r}], note }]
     activeGymSession: {
-      A: {}, B: {}, C: {}  // exerciseId -> [{ w, r, done }]
+      A: {}, B: {}  // exerciseId -> [{ w, r, done }]
     },
     history: []            // [{ id, dateISO, type, ref, title, traffic, note, summary }]
   });
 
-  function suggestGymDay() {
-    const d = new Date().getDay();
-    if (d === 3) return 'B';
-    if (d === 5) return 'C';
-    return 'A';
+  // Gym days alternate: suggest the one after the last session logged (A if none, or after an old Day C)
+  function nextGymDay(history) {
+    const last = (history || []).find(h => h.type === 'gym');
+    return last && last.ref === 'A' ? 'B' : 'A';
   }
 
   let state = loadState();
@@ -123,9 +122,14 @@
       if (!raw) return defaultState();
       const parsed = JSON.parse(raw);
       const base = defaultState();
+      // Day C was retired in v1.25.0: move any exercises the user added there to Day A
+      const customOf = (d) => (parsed.customGymExercises && Array.isArray(parsed.customGymExercises[d])) ? parsed.customGymExercises[d] : [];
+      const customA = customOf('A');
+      const movedFromC = customOf('C').filter(e => e && !customA.some(x => x.id === e.id));
       return {
         ...base,
         ...parsed,
+        gymDay: ['A', 'B'].includes(parsed.gymDay) ? parsed.gymDay : nextGymDay(parsed.history),
         settings: {
           ...base.settings,
           ...(parsed.settings || {}),
@@ -140,19 +144,16 @@
         exerciseNotes: parsed.exerciseNotes || {},
         exerciseHistory: parsed.exerciseHistory || {},
         customGymExercises: {
-          A: (parsed.customGymExercises && Array.isArray(parsed.customGymExercises.A)) ? parsed.customGymExercises.A : [],
-          B: (parsed.customGymExercises && Array.isArray(parsed.customGymExercises.B)) ? parsed.customGymExercises.B : [],
-          C: (parsed.customGymExercises && Array.isArray(parsed.customGymExercises.C)) ? parsed.customGymExercises.C : []
+          A: [...customA, ...movedFromC],
+          B: customOf('B')
         },
         activeGymSessionNotes: {
           A: (parsed.activeGymSessionNotes && parsed.activeGymSessionNotes.A) || {},
-          B: (parsed.activeGymSessionNotes && parsed.activeGymSessionNotes.B) || {},
-          C: (parsed.activeGymSessionNotes && parsed.activeGymSessionNotes.C) || {}
+          B: (parsed.activeGymSessionNotes && parsed.activeGymSessionNotes.B) || {}
         },
         activeGymSession: {
           A: (parsed.activeGymSession && parsed.activeGymSession.A) || {},
-          B: (parsed.activeGymSession && parsed.activeGymSession.B) || {},
-          C: (parsed.activeGymSession && parsed.activeGymSession.C) || {}
+          B: (parsed.activeGymSession && parsed.activeGymSession.B) || {}
         }
       };
     } catch {
@@ -352,6 +353,7 @@
       'exerciseNotes', 'exerciseHistory', 'customGymExercises', 'activeGymSession', 'activeGymSessionNotes'];
     if (!maps.every(k => b[k] === undefined || isObj(b[k]))) return false;
     if (!Object.values(b.exerciseHistory || {}).every(Array.isArray)) return false;
+    // 'C' still appears in backups from before v1.25.0; loadState converts it
     if (b.gymDay !== undefined && !['A', 'B', 'C'].includes(b.gymDay)) return false;
     if (b.mobilityMode !== undefined && !DATA.mobilityRoutines[b.mobilityMode]) return false;
     return b.activeTab === undefined || ['today', 'mobility', 'gym', 'cardio', 'guide'].includes(b.activeTab);
@@ -500,6 +502,15 @@
     let heroMins = todaySched.mins;
     let heroNote = todaySched.note;
     let heroBadge = '';
+    // Gym: show today's logged session if there is one, otherwise whichever day is next
+    const upNext = nextGymDay(state.history);
+    const gymLogOn = (key) => state.history.find(h => h.type === 'gym' && localDateKey(h.dateISO) === key);
+    const gymToday = gymLogOn(todayStr);
+    if (todaySched.type === 'gym') {
+      heroLabel = gymToday ? gymToday.title : `Gym — Full Body ${upNext}`;
+      if (gymToday) heroNote = `Done today ✓ · Next time: Day ${upNext}`;
+    }
+    let chipGym = upNext;
     let heroCardioTargetId = weekPlan.id;
 
     if (inLongRunPhase) {
@@ -544,6 +555,11 @@
       const isDone = stats.doneDates.has(dKey);
       let icon = s.type === 'gym' ? '🏋️' : s.type === 'cardio' ? '🏃' : '🧘';
       let chipRef = s.ref;
+      if (s.type === 'gym') {
+        const logged = gymLogOn(dKey);
+        chipRef = logged && DATA.gymDays[logged.ref] ? logged.ref : chipGym;
+        if (!logged && dKey >= todayStr) chipGym = chipGym === 'A' ? 'B' : 'A'; // upcoming days alternate
+      }
       if (s.type === 'cardio') {
         if (inLongRunPhase) {
           if (s.day === 6) {
@@ -564,7 +580,7 @@
     }).join('');
 
     const primaryActionLabel = todaySched.type === 'gym'
-      ? `Start Gym ${todaySched.ref}`
+      ? (gymToday ? `Open Gym ${upNext}` : `Start Gym ${upNext}`)
       : todaySched.type === 'cardio'
         ? (inLongRunPhase && dow === 6 && !stats.longRunDoneThisWeek ? `Start Long Run` : `Open Zone 2 Timer`)
         : `Start Daily Mobility`;
@@ -728,7 +744,7 @@
 
     el.querySelector('#todayPrimaryBtn').addEventListener('click', () => {
       if (todaySched.type === 'gym') {
-        state.gymDay = todaySched.ref;
+        state.gymDay = upNext;
         switchTab('gym');
       } else if (todaySched.type === 'cardio') {
         state.cardioPlanId = heroCardioTargetId;
@@ -1498,7 +1514,6 @@
       <div class="seg-bar">
         <button class="seg-btn ${dayKey === 'A' ? 'active' : ''}" data-gday="A">Day A</button>
         <button class="seg-btn ${dayKey === 'B' ? 'active' : ''}" data-gday="B">Day B</button>
-        <button class="seg-btn ${dayKey === 'C' ? 'active' : ''}" data-gday="C">Day C</button>
       </div>
 
       <div class="card hero-card" style="padding:14px 15px;">
@@ -1772,6 +1787,7 @@
               delete state.activeGymSessionNotes[dayKey][ex.id];
             }
           });
+          state.gymDay = nextGymDay(state.history); // line up the other day for next time
           stopRestTimer();
           saveState();
           renderGym();
@@ -4293,7 +4309,6 @@
         <div class="btn-row">
           <button class="btn primary sm" style="flex:1;" data-add-day="A">+ Day A</button>
           <button class="btn primary sm" style="flex:1;" data-add-day="B">+ Day B</button>
-          <button class="btn primary sm" style="flex:1;" data-add-day="C">+ Day C</button>
         </div>
       ` : ''}
       <div class="small muted" style="text-align:center;margin-top:12px;">Metadata: MoveKit (CC BY 4.0)${fedb ? ' · Photos &amp; steps: free-exercise-db (Public Domain)' : ''}</div>
